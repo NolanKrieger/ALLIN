@@ -53,12 +53,19 @@ class UserSessionProvider extends ChangeNotifier {
     _username = UserPreferences.username;
     _avatar = UserPreferences.avatar;
     _isProUser = UserPreferences.hasProPass;
-    _isLoggedIn = _authService.isLoggedIn;
+
+    // On Windows, Firebase SDK is disabled so currentUser is always null.
+    // Determine login state from cached credentials instead.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+      _isLoggedIn = UserPreferences.hasSetUsername && _uid != null && _uid!.isNotEmpty;
+    } else {
+      _isLoggedIn = _authService.isLoggedIn;
+    }
   }
 
   /// Subscribe to Firebase auth state changes (skipped on Windows).
   void _listenToAuth() {
-    if (defaultTargetPlatform == TargetPlatform.windows) return;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) return;
 
     _authSub = _authService.authStateChanges.listen(
       (user) {
@@ -93,6 +100,7 @@ class UserSessionProvider extends ChangeNotifier {
       final needsSetup = await _userService.needsUsernameSetup();
 
       // Re-read local state after sync
+      _uid = UserPreferences.cachedUid;
       _username = UserPreferences.username;
       _avatar = UserPreferences.avatar;
       _isProUser = UserPreferences.hasProPass;
@@ -100,7 +108,7 @@ class UserSessionProvider extends ChangeNotifier {
 
       return needsSetup;
     } catch (_) {
-      // Continue with local data on failure
+      _hasSynced = false; // Allow retry on failure
       return false;
     }
   }

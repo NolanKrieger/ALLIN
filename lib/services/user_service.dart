@@ -28,7 +28,7 @@ class UserService {
   }
 
   /// Check if running on Windows (Firebase disabled)
-  static bool get _isWindows => defaultTargetPlatform == TargetPlatform.windows;
+  static bool get _isWindows => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
   // Default values for new users
   static const int defaultChips = 1000;
@@ -47,10 +47,13 @@ class UserService {
     return _firestoreInstance.collection('users').doc(uid);
   }
 
-  /// Check if current user has a username set in Firestore
+  /// Check if current user has a username set
   Future<bool> hasUsername() async {
     final doc = _userDoc;
-    if (doc == null) return false;
+    if (doc == null) {
+      // Firestore unavailable (Windows) — check local cache
+      return UserPreferences.hasSetUsername;
+    }
 
     try {
       final snapshot = await doc.get();
@@ -64,10 +67,13 @@ class UserService {
     }
   }
 
-  /// Get the current user's username from Firestore
+  /// Get the current user's username from Firestore (falls back to local on Windows)
   Future<String?> getUsername() async {
     final doc = _userDoc;
-    if (doc == null) return null;
+    if (doc == null) {
+      // Firestore unavailable (Windows) — use local cache
+      return UserPreferences.hasSetUsername ? UserPreferences.username : null;
+    }
 
     try {
       final snapshot = await doc.get();
@@ -386,7 +392,20 @@ class UserService {
   /// Call this on app start after user is authenticated
   Future<Map<String, dynamic>?> syncAllUserData() async {
     final doc = _userDoc;
-    if (doc == null) return null;
+    if (doc == null) {
+      // Firestore unavailable (Windows) — return local cached data as-is
+      if (_isWindows && UserPreferences.hasSetUsername) {
+        return {
+          'username': UserPreferences.username,
+          'chips': UserPreferences.chips,
+          'gems': UserPreferences.gems,
+          'hasProPass': UserPreferences.hasProPass,
+          'playerLevel': UserPreferences.playerLevel,
+          'playerXp': UserPreferences.playerXp,
+        };
+      }
+      return null;
+    }
 
     final currentUid = _currentUserId!;
 
@@ -440,14 +459,24 @@ class UserService {
       final hasProPass = data['hasProPass'] as bool? ?? false;
       await UserPreferences.setProPass(hasProPass);
 
+      // Sync player level & XP
+      final playerLevel = data['playerLevel'] as int? ?? 1;
+      await UserPreferences.setPlayerLevel(playerLevel);
+      final playerXp = data['playerXp'] as int? ?? 0;
+      await UserPreferences.setPlayerXp(playerXp);
+
       return data;
     } catch (e) {
       return null;
     }
   }
 
-  /// Check if user needs username setup (no username in Firestore)
+  /// Check if user needs username setup
   Future<bool> needsUsernameSetup() async {
+    if (_isWindows) {
+      // On Windows, Firestore is unavailable — check local cache
+      return !UserPreferences.hasSetUsername;
+    }
     final username = await getUsername();
     return username == null || username.isEmpty;
   }
@@ -530,6 +559,8 @@ class UserService {
         'flushes': data['flushes'] as int? ?? 0,
         'straights': data['straights'] as int? ?? 0,
         'chips': data['chips'] as int? ?? 0,
+        'playerLevel': data['playerLevel'] as int? ?? 1,
+        'playerXp': data['playerXp'] as int? ?? 0,
       };
     } catch (e) {
       return _defaultStats();
@@ -554,6 +585,8 @@ class UserService {
       'flushes': 0,
       'straights': 0,
       'chips': 0,
+      'playerLevel': 1,
+      'playerXp': 0,
     };
   }
 }

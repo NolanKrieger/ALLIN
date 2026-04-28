@@ -50,7 +50,7 @@ class FriendsService {
   static const Duration _onlineTimeout = Duration(minutes: 2);
 
   /// Check if running on Windows (which has Firebase threading issues)
-  static bool get _isWindows => defaultTargetPlatform == TargetPlatform.windows;
+  static bool get _isWindows => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
   /// Get current user ID (returns null on Windows since Firebase is disabled)
   String? get _currentUserId {

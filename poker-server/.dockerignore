@@ -1,0 +1,9 @@
+node_modules
+dist
+.env
+firebase-service-account.json
+npm-debug.log
+.git
+.gitignore
+**/*.test.ts
+src/__tests__

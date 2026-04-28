@@ -10,7 +10,8 @@ class LuckyHandDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final luckyHand = UserPreferences.todaysLuckyHand;
     final winsToday = UserPreferences.luckyHandWinsToday;
-    final totalEarned = winsToday * luckyHand.bonusReward;
+    final currentChips = UserPreferences.chips;
+    final exampleBonus = luckyHand.calculateBonus(currentChips);
 
     return Dialog(
       backgroundColor: const Color(0xFF121212),
@@ -89,18 +90,22 @@ class LuckyHandDialog extends StatelessWidget {
                           color: Colors.white.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
+                        child: Column(
                           children: [
-                            const Text('\u{1FA99}', style: TextStyle(fontSize: 18)),
-                            const SizedBox(width: 8),
                             Text(
-                              '+${CurrencyService.formatChips(luckyHand.bonusReward)}',
-                              style:
-                                  const TextStyle(color: Color(0xFF22C55E), fontSize: 20, fontWeight: FontWeight.w700),
+                              luckyHand.percentDisplay,
+                              style: const TextStyle(color: Color(0xFF22C55E), fontSize: 24, fontWeight: FontWeight.w700),
                             ),
-                            Text(' per win',
-                                style: TextStyle(color: Colors.white.withValues(alpha: 0.5), fontSize: 14)),
+                            const SizedBox(height: 4),
+                            Text(
+                              'of your chips per win',
+                              style: TextStyle(color: Colors.white.withValues(alpha: 0.5), fontSize: 12),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Right now: +${CurrencyService.formatChips(exampleBonus)}',
+                              style: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 11),
+                            ),
                           ],
                         ),
                       ),
@@ -118,38 +123,14 @@ class LuckyHandDialog extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  child: Column(
                     children: [
-                      Column(
-                        children: [
-                          Text(
-                            winsToday.toString(),
-                            style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w700),
-                          ),
-                          Text('Wins Today',
-                              style: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 11)),
-                        ],
+                      Text(
+                        winsToday.toString(),
+                        style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w700),
                       ),
-                      Container(width: 1, height: 40, color: Colors.white.withValues(alpha: 0.1)),
-                      Column(
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Text('\u{1FA99}', style: TextStyle(fontSize: 16)),
-                              const SizedBox(width: 4),
-                              Text(
-                                CurrencyService.formatChips(totalEarned),
-                                style: const TextStyle(
-                                    color: Color(0xFF22C55E), fontSize: 24, fontWeight: FontWeight.w700),
-                              ),
-                            ],
-                          ),
-                          Text('Earned Today',
-                              style: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 11)),
-                        ],
-                      ),
+                      Text('Lucky Hand Wins Today',
+                          style: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 11)),
                     ],
                   ),
                 ),

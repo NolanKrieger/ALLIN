@@ -1,7 +1,13 @@
-import { GamePlayer, GamePhase, RoomState, RoomStatus, PlayingCard } from '../types';
-import { createShuffledDeck, parseCard } from './Deck';
-import { evaluateBestHand, determineWinners } from './HandEvaluator';
-import { distributePots } from './PotCalculator';
+import {
+  GamePlayer,
+  GamePhase,
+  RoomState,
+  RoomStatus,
+  PlayingCard,
+} from "../types";
+import { createShuffledDeck, parseCard } from "./Deck";
+import { evaluateBestHand, determineWinners } from "./HandEvaluator";
+import { distributePots } from "./PotCalculator";
 
 /**
  * Core poker game engine. All game logic runs here on the server.
@@ -11,7 +17,10 @@ import { distributePots } from './PotCalculator';
 /** Start a game: shuffle, deal, post blinds, set first to act */
 export function startGame(room: RoomState): RoomState {
   // Guard against starting a game already in progress
-  if (room.status === RoomStatus.Playing && room.phase !== GamePhase.WaitingForPlayers) {
+  if (
+    room.status === RoomStatus.Playing &&
+    room.phase !== GamePhase.WaitingForPlayers
+  ) {
     return room;
   }
 
@@ -19,7 +28,7 @@ export function startGame(room: RoomState): RoomState {
   const numPlayers = room.players.length;
 
   // Deal 2 cards to each player
-  const updatedPlayers: GamePlayer[] = room.players.map(p => {
+  const updatedPlayers: GamePlayer[] = room.players.map((p) => {
     const card1 = parseCard(deck.pop()!);
     const card2 = parseCard(deck.pop()!);
     return {
@@ -36,7 +45,9 @@ export function startGame(room: RoomState): RoomState {
   const dealerIndex = Math.floor(Math.random() * numPlayers);
   const isHeadsUp = numPlayers === 2;
   const sbIndex = isHeadsUp ? dealerIndex : (dealerIndex + 1) % numPlayers;
-  const bbIndex = isHeadsUp ? (dealerIndex + 1) % numPlayers : (dealerIndex + 2) % numPlayers;
+  const bbIndex = isHeadsUp
+    ? (dealerIndex + 1) % numPlayers
+    : (dealerIndex + 2) % numPlayers;
 
   // Post blinds
   const sbAmount = Math.min(room.smallBlind, updatedPlayers[sbIndex].chips);
@@ -82,20 +93,32 @@ export function startGame(room: RoomState): RoomState {
 /** Start a new hand after showdown */
 export function newHand(room: RoomState): RoomState {
   // Only start new hand from showdown/finished
-  if (room.phase !== GamePhase.Showdown && room.status !== RoomStatus.Finished) {
+  if (
+    room.phase !== GamePhase.Showdown &&
+    room.status !== RoomStatus.Finished
+  ) {
     return room;
   }
 
   // Track eliminated players (chips = 0) before removing them
   const newlyEliminated = room.players
-    .filter(p => p.chips <= 0)
-    .map(p => ({ uid: p.uid, displayName: p.displayName }));
-  const eliminatedPlayers = [...(room.eliminatedPlayers ?? []), ...newlyEliminated];
+    .filter((p) => p.chips <= 0)
+    .map((p) => ({ uid: p.uid, displayName: p.displayName }));
+  const eliminatedPlayers = [
+    ...(room.eliminatedPlayers ?? []),
+    ...newlyEliminated,
+  ];
 
   // Remove eliminated players
-  let players = room.players.filter(p => p.chips > 0);
+  let players = room.players.filter((p) => p.chips > 0);
   if (players.length < 2) {
-    return { ...room, players, status: RoomStatus.Finished, phase: GamePhase.Showdown, eliminatedPlayers };
+    return {
+      ...room,
+      players,
+      status: RoomStatus.Finished,
+      phase: GamePhase.Showdown,
+      eliminatedPlayers,
+    };
   }
 
   const deck = createShuffledDeck();
@@ -107,7 +130,7 @@ export function newHand(room: RoomState): RoomState {
   for (let i = 1; i <= room.players.length; i++) {
     const candidateIdx = (oldDealerIdx + i) % room.players.length;
     const candidateUid = room.players[candidateIdx].uid;
-    const newIdx = players.findIndex(p => p.uid === candidateUid);
+    const newIdx = players.findIndex((p) => p.uid === candidateUid);
     if (newIdx !== -1) {
       newDealerIndex = newIdx;
       break;
@@ -115,8 +138,12 @@ export function newHand(room: RoomState): RoomState {
   }
 
   const isHeadsUp = numPlayers === 2;
-  const sbIndex = isHeadsUp ? newDealerIndex : (newDealerIndex + 1) % numPlayers;
-  const bbIndex = isHeadsUp ? (newDealerIndex + 1) % numPlayers : (newDealerIndex + 2) % numPlayers;
+  const sbIndex = isHeadsUp
+    ? newDealerIndex
+    : (newDealerIndex + 1) % numPlayers;
+  const bbIndex = isHeadsUp
+    ? (newDealerIndex + 1) % numPlayers
+    : (newDealerIndex + 2) % numPlayers;
 
   // Post blinds
   const sbAmount = Math.min(room.smallBlind, players[sbIndex].chips);
@@ -155,7 +182,9 @@ export function newHand(room: RoomState): RoomState {
     return base;
   });
 
-  const firstToAct = isHeadsUp ? newDealerIndex : (newDealerIndex + 3) % numPlayers;
+  const firstToAct = isHeadsUp
+    ? newDealerIndex
+    : (newDealerIndex + 3) % numPlayers;
 
   return {
     ...room,
@@ -186,37 +215,47 @@ export function processAction(
   action: string,
   raiseAmount?: number,
 ): RoomState {
-  const playerIndex = room.players.findIndex(p => p.uid === actorUid);
+  const playerIndex = room.players.findIndex((p) => p.uid === actorUid);
   if (playerIndex === -1) return room;
 
   if (room.currentTurnPlayerId !== actorUid) return room;
 
   const player = room.players[playerIndex];
-  let updatedPlayers = room.players.map(p => ({ ...p }));
+  let updatedPlayers = room.players.map((p) => ({ ...p }));
   let pot = room.pot;
   let currentBet = room.currentBet;
   let lastRaiseAmount = room.lastRaiseAmount;
 
-  updatedPlayers[playerIndex] = { ...updatedPlayers[playerIndex], hasActed: true };
+  updatedPlayers[playerIndex] = {
+    ...updatedPlayers[playerIndex],
+    hasActed: true,
+  };
 
   switch (action) {
-    case 'fold':
-      updatedPlayers[playerIndex] = { ...updatedPlayers[playerIndex], hasFolded: true, lastAction: 'FOLD' };
+    case "fold":
+      updatedPlayers[playerIndex] = {
+        ...updatedPlayers[playerIndex],
+        hasFolded: true,
+        lastAction: "FOLD",
+      };
       break;
 
-    case 'check':
+    case "check":
       if (currentBet > player.currentBet) {
         return room; // Can't check, must call
       }
-      updatedPlayers[playerIndex] = { ...updatedPlayers[playerIndex], lastAction: 'CHECK' };
+      updatedPlayers[playerIndex] = {
+        ...updatedPlayers[playerIndex],
+        lastAction: "CHECK",
+      };
       break;
 
-    case 'call': {
+    case "call": {
       let callAmount = currentBet - player.currentBet;
-      let label = 'CALL';
+      let label = "CALL";
       if (callAmount > player.chips) {
         callAmount = player.chips;
-        label = 'ALL-IN';
+        label = "ALL-IN";
       }
       updatedPlayers[playerIndex] = {
         ...updatedPlayers[playerIndex],
@@ -229,8 +268,8 @@ export function processAction(
       break;
     }
 
-    case 'raise': {
-      const totalBet = raiseAmount ?? (currentBet + lastRaiseAmount);
+    case "raise": {
+      const totalBet = raiseAmount ?? currentBet + lastRaiseAmount;
 
       // Guard against negative or non-finite raise amounts
       if (!Number.isFinite(totalBet) || totalBet < 0) return room;
@@ -241,8 +280,8 @@ export function processAction(
       if (addAmount > player.chips) return room; // Not enough chips
       if (addAmount < 0) return room; // Raise must increase the bet
 
-      let label = 'RAISE';
-      if (addAmount === player.chips) label = 'ALL-IN';
+      let label = "RAISE";
+      if (addAmount === player.chips) label = "ALL-IN";
 
       updatedPlayers[playerIndex] = {
         ...updatedPlayers[playerIndex],
@@ -256,7 +295,7 @@ export function processAction(
       currentBet = totalBet;
 
       // Reset hasActed for all other active players
-      updatedPlayers = updatedPlayers.map(p => {
+      updatedPlayers = updatedPlayers.map((p) => {
         if (p.uid !== actorUid && !p.hasFolded) {
           return { ...p, hasActed: false };
         }
@@ -265,7 +304,7 @@ export function processAction(
       break;
     }
 
-    case 'allin': {
+    case "allin": {
       const allInAmount = player.chips;
       const newTotalBet = player.currentBet + allInAmount;
       pot += allInAmount;
@@ -274,7 +313,7 @@ export function processAction(
         currentBet: newTotalBet,
         chips: 0,
         totalContributed: player.totalContributed + allInAmount,
-        lastAction: 'ALL-IN',
+        lastAction: "ALL-IN",
       };
 
       if (newTotalBet > currentBet) {
@@ -283,7 +322,7 @@ export function processAction(
           lastRaiseAmount = raiseBy;
         }
         // Reset hasActed for other players who can respond
-        updatedPlayers = updatedPlayers.map(p => {
+        updatedPlayers = updatedPlayers.map((p) => {
           if (p.uid !== actorUid && !p.hasFolded && p.chips > 0) {
             return { ...p, hasActed: false };
           }
@@ -296,19 +335,22 @@ export function processAction(
   }
 
   // Ensure actor is marked as acted
-  const actorIdx = updatedPlayers.findIndex(p => p.uid === actorUid);
+  const actorIdx = updatedPlayers.findIndex((p) => p.uid === actorUid);
   if (actorIdx !== -1) {
     updatedPlayers[actorIdx] = { ...updatedPlayers[actorIdx], hasActed: true };
   }
 
   // Process post-action state
-  return processPostAction({
-    ...room,
-    players: updatedPlayers,
-    pot,
-    currentBet,
-    lastRaiseAmount,
-  }, playerIndex);
+  return processPostAction(
+    {
+      ...room,
+      players: updatedPlayers,
+      pot,
+      currentBet,
+      lastRaiseAmount,
+    },
+    playerIndex,
+  );
 }
 
 /** Process state after an action (check winners, advance phase, etc.) */
@@ -316,11 +358,14 @@ function processPostAction(room: RoomState, actorIndex: number): RoomState {
   const { players, pot, currentBet, lastRaiseAmount } = room;
 
   // Check if only one player remains
-  const activePlayers = players.filter(p => !p.hasFolded);
+  const activePlayers = players.filter((p) => !p.hasFolded);
   if (activePlayers.length === 1) {
-    const winnerIdx = players.findIndex(p => !p.hasFolded);
-    const updatedPlayers = players.map(p => ({ ...p }));
-    updatedPlayers[winnerIdx] = { ...updatedPlayers[winnerIdx], chips: updatedPlayers[winnerIdx].chips + pot };
+    const winnerIdx = players.findIndex((p) => !p.hasFolded);
+    const updatedPlayers = players.map((p) => ({ ...p }));
+    updatedPlayers[winnerIdx] = {
+      ...updatedPlayers[winnerIdx],
+      chips: updatedPlayers[winnerIdx].chips + pot,
+    };
     return {
       ...room,
       players: updatedPlayers,
@@ -335,7 +380,11 @@ function processPostAction(room: RoomState, actorIndex: number): RoomState {
   // Find next player
   let nextPlayerIndex = (actorIndex + 1) % players.length;
   let loopCount = 0;
-  while ((players[nextPlayerIndex].hasFolded || players[nextPlayerIndex].chips === 0) && loopCount < players.length) {
+  while (
+    (players[nextPlayerIndex].hasFolded ||
+      players[nextPlayerIndex].chips === 0) &&
+    loopCount < players.length
+  ) {
     nextPlayerIndex = (nextPlayerIndex + 1) % players.length;
     loopCount++;
   }
@@ -354,20 +403,28 @@ function processPostAction(room: RoomState, actorIndex: number): RoomState {
       const actorUid = players[actorIndex].uid;
       if (actorUid === players[bbIndex].uid) {
         bbOptionUsed = true;
-      } else if (['raise', 'allin'].includes(players[actorIndex].lastAction === 'ALL-IN' ? 'allin' : (players[actorIndex].lastAction?.toLowerCase() || ''))) {
+      } else if (
+        ["raise", "allin"].includes(
+          players[actorIndex].lastAction === "ALL-IN"
+            ? "allin"
+            : players[actorIndex].lastAction?.toLowerCase() || "",
+        )
+      ) {
         bbOptionUsed = true;
       }
       // Check via actual action label
       const lastAct = players[actorIndex].lastAction;
-      if (lastAct === 'RAISE' || lastAct === 'ALL-IN') {
+      if (lastAct === "RAISE" || lastAct === "ALL-IN") {
         bbOptionUsed = true;
       }
     }
   }
 
   // Players who can still make betting decisions
-  const playersWhoCanAct = players.filter(p => !p.hasFolded && p.chips > 0);
-  const playersNeedingToRespond = playersWhoCanAct.filter(p => !p.hasActed || p.currentBet < currentBet);
+  const playersWhoCanAct = players.filter((p) => !p.hasFolded && p.chips > 0);
+  const playersNeedingToRespond = playersWhoCanAct.filter(
+    (p) => !p.hasActed || p.currentBet < currentBet,
+  );
 
   // Check for all-in showdown (deal to board)
   if (playersNeedingToRespond.length === 0 && activePlayers.length >= 2) {
@@ -377,10 +434,13 @@ function processPostAction(room: RoomState, actorIndex: number): RoomState {
   }
 
   // Check if betting round is complete
-  const allPlayersActed = playersWhoCanAct.every(p => p.hasActed);
-  const allBetsEqual = playersWhoCanAct.every(p => p.currentBet === currentBet);
+  const allPlayersActed = playersWhoCanAct.every((p) => p.hasActed);
+  const allBetsEqual = playersWhoCanAct.every(
+    (p) => p.currentBet === currentBet,
+  );
   const isPreflop = room.phase === GamePhase.Preflop;
-  const bettingComplete = allPlayersActed && allBetsEqual && (isPreflop ? bbOptionUsed : true);
+  const bettingComplete =
+    allPlayersActed && allBetsEqual && (isPreflop ? bbOptionUsed : true);
 
   if (bettingComplete) {
     return advancePhase(room);
@@ -401,11 +461,11 @@ export function dealToShowdown(room: RoomState): RoomState {
   let communityCards = [...room.communityCards];
   let currentPhase = room.phase;
 
-  const players = room.players.map(p => ({
+  const players = room.players.map((p) => ({
     ...p,
     currentBet: 0,
     hasActed: true,
-    lastAction: p.chips === 0 && !p.hasFolded ? 'ALL-IN' : p.lastAction,
+    lastAction: p.chips === 0 && !p.hasFolded ? "ALL-IN" : p.lastAction,
   }));
 
   // Deal flop if needed
@@ -433,14 +493,15 @@ export function dealToShowdown(room: RoomState): RoomState {
   }
 
   // Showdown
-  const activePlayers = room.players.filter(p => !p.hasFolded);
+  const activePlayers = room.players.filter((p) => !p.hasFolded);
   const finalPlayers = distributePots(room.players, communityCards, room.pot);
   const winnerIndices = determineWinners(activePlayers, communityCards);
-  if (winnerIndices.length === 0 && activePlayers.length > 0) winnerIndices.push(0);
+  if (winnerIndices.length === 0 && activePlayers.length > 0)
+    winnerIndices.push(0);
 
   const firstWinner = activePlayers[winnerIndices[0]];
   const winningHand = evaluateBestHand(firstWinner.cards, communityCards);
-  const winnerUids = winnerIndices.map(i => activePlayers[i].uid);
+  const winnerUids = winnerIndices.map((i) => activePlayers[i].uid);
 
   return {
     ...room,
@@ -465,7 +526,7 @@ function advancePhase(room: RoomState): RoomState {
   const communityCards = [...room.communityCards];
   const currentPhase = room.phase;
 
-  let updatedPlayers = room.players.map(p => ({
+  let updatedPlayers = room.players.map((p) => ({
     ...p,
     currentBet: 0,
     hasActed: false,
@@ -500,14 +561,19 @@ function advancePhase(room: RoomState): RoomState {
 
     case GamePhase.River: {
       // Go to showdown
-      const activePlayers = updatedPlayers.filter(p => !p.hasFolded);
-      const finalPlayers = distributePots(updatedPlayers, communityCards, room.pot);
+      const activePlayers = updatedPlayers.filter((p) => !p.hasFolded);
+      const finalPlayers = distributePots(
+        updatedPlayers,
+        communityCards,
+        room.pot,
+      );
       const winnerIndices = determineWinners(activePlayers, communityCards);
-      if (winnerIndices.length === 0 && activePlayers.length > 0) winnerIndices.push(0);
+      if (winnerIndices.length === 0 && activePlayers.length > 0)
+        winnerIndices.push(0);
 
       const firstWinner = activePlayers[winnerIndices[0]];
       const winningHand = evaluateBestHand(firstWinner.cards, communityCards);
-      const winnerUids = winnerIndices.map(i => activePlayers[i].uid);
+      const winnerUids = winnerIndices.map((i) => activePlayers[i].uid);
 
       return {
         ...room,
@@ -556,13 +622,18 @@ function getFirstToActIndex(room: RoomState, players: GamePlayer[]): number {
 
   let firstToAct: number;
   if (room.phase === GamePhase.Preflop) {
-    firstToAct = isHeadsUp ? room.dealerIndex : (room.dealerIndex + 3) % numPlayers;
+    firstToAct = isHeadsUp
+      ? room.dealerIndex
+      : (room.dealerIndex + 3) % numPlayers;
   } else {
     firstToAct = (room.dealerIndex + 1) % numPlayers;
   }
 
   let loopCount = 0;
-  while ((players[firstToAct].hasFolded || players[firstToAct].chips === 0) && loopCount < numPlayers) {
+  while (
+    (players[firstToAct].hasFolded || players[firstToAct].chips === 0) &&
+    loopCount < numPlayers
+  ) {
     firstToAct = (firstToAct + 1) % numPlayers;
     loopCount++;
   }
@@ -577,10 +648,10 @@ export function handleTurnTimeout(room: RoomState): RoomState {
   const currentPlayerId = room.currentTurnPlayerId;
   if (!currentPlayerId) return room;
 
-  const playerIndex = room.players.findIndex(p => p.uid === currentPlayerId);
+  const playerIndex = room.players.findIndex((p) => p.uid === currentPlayerId);
   if (playerIndex === -1) {
     // Player gone, find next
-    const canAct = room.players.filter(p => !p.hasFolded && p.chips > 0);
+    const canAct = room.players.filter((p) => !p.hasFolded && p.chips > 0);
     if (canAct.length > 0) {
       return {
         ...room,
@@ -595,15 +666,23 @@ export function handleTurnTimeout(room: RoomState): RoomState {
   if (player.hasActed) return room; // Stale timeout
 
   // Fold the player
-  const updatedPlayers = room.players.map(p => ({ ...p }));
-  updatedPlayers[playerIndex] = { ...updatedPlayers[playerIndex], hasFolded: true, hasActed: true, lastAction: 'FOLD' };
+  const updatedPlayers = room.players.map((p) => ({ ...p }));
+  updatedPlayers[playerIndex] = {
+    ...updatedPlayers[playerIndex],
+    hasFolded: true,
+    hasActed: true,
+    lastAction: "FOLD",
+  };
 
-  const activePlayers = updatedPlayers.filter(p => !p.hasFolded);
+  const activePlayers = updatedPlayers.filter((p) => !p.hasFolded);
 
   if (activePlayers.length === 1) {
     const winner = activePlayers[0];
-    const winnerIdx = updatedPlayers.findIndex(p => p.uid === winner.uid);
-    updatedPlayers[winnerIdx] = { ...updatedPlayers[winnerIdx], chips: updatedPlayers[winnerIdx].chips + room.pot };
+    const winnerIdx = updatedPlayers.findIndex((p) => p.uid === winner.uid);
+    updatedPlayers[winnerIdx] = {
+      ...updatedPlayers[winnerIdx],
+      chips: updatedPlayers[winnerIdx].chips + room.pot,
+    };
 
     return {
       ...room,
@@ -619,15 +698,23 @@ export function handleTurnTimeout(room: RoomState): RoomState {
   // Find next player
   let nextPlayerIndex = (playerIndex + 1) % updatedPlayers.length;
   let loopCount = 0;
-  while ((updatedPlayers[nextPlayerIndex].hasFolded || updatedPlayers[nextPlayerIndex].chips === 0) && loopCount < updatedPlayers.length) {
+  while (
+    (updatedPlayers[nextPlayerIndex].hasFolded ||
+      updatedPlayers[nextPlayerIndex].chips === 0) &&
+    loopCount < updatedPlayers.length
+  ) {
     nextPlayerIndex = (nextPlayerIndex + 1) % updatedPlayers.length;
     loopCount++;
   }
 
   // Check if betting round is complete
-  const playersWhoCanAct = updatedPlayers.filter(p => !p.hasFolded && p.chips > 0);
-  const allActed = playersWhoCanAct.every(p => p.hasActed);
-  const allBetsEqual = playersWhoCanAct.every(p => p.currentBet === room.currentBet);
+  const playersWhoCanAct = updatedPlayers.filter(
+    (p) => !p.hasFolded && p.chips > 0,
+  );
+  const allActed = playersWhoCanAct.every((p) => p.hasActed);
+  const allBetsEqual = playersWhoCanAct.every(
+    (p) => p.currentBet === room.currentBet,
+  );
 
   if (allActed && allBetsEqual) {
     return advancePhaseAfterTimeout({ ...room, players: updatedPlayers });
@@ -646,12 +733,22 @@ function advancePhaseAfterTimeout(room: RoomState): RoomState {
   const deck = [...room.deck];
   let communityCards = [...room.communityCards];
   const phase = room.phase;
-  const activePlayers = room.players.filter(p => !p.hasFolded);
-  const playersWhoCanAct = room.players.filter(p => !p.hasFolded && p.chips > 0);
+  const activePlayers = room.players.filter((p) => !p.hasFolded);
+  const playersWhoCanAct = room.players.filter(
+    (p) => !p.hasFolded && p.chips > 0,
+  );
 
-  let updatedPlayers = room.players.map(p => ({ ...p, currentBet: 0, hasActed: false, lastAction: null }));
+  let updatedPlayers = room.players.map((p) => ({
+    ...p,
+    currentBet: 0,
+    hasActed: false,
+    lastAction: null,
+  }));
 
-  if (phase === GamePhase.River || (playersWhoCanAct.length <= 1 && activePlayers.length >= 2)) {
+  if (
+    phase === GamePhase.River ||
+    (playersWhoCanAct.length <= 1 && activePlayers.length >= 2)
+  ) {
     // Deal remaining cards for all-in showdown
     if (communityCards.length < 5 && playersWhoCanAct.length <= 1) {
       while (communityCards.length < 3 && deck.length >= 4) {
@@ -668,7 +765,8 @@ function advancePhaseAfterTimeout(room: RoomState): RoomState {
 
     const finalPlayers = distributePots(room.players, communityCards, room.pot);
     const winnerIndices = determineWinners(activePlayers, communityCards);
-    if (winnerIndices.length === 0 && activePlayers.length > 0) winnerIndices.push(0);
+    if (winnerIndices.length === 0 && activePlayers.length > 0)
+      winnerIndices.push(0);
 
     let winningHandName: string | null = null;
     let winnerUids: string[] = [];
@@ -676,7 +774,7 @@ function advancePhaseAfterTimeout(room: RoomState): RoomState {
       const firstWinner = activePlayers[winnerIndices[0]];
       const winningHand = evaluateBestHand(firstWinner.cards, communityCards);
       winningHandName = winningHand.description;
-      winnerUids = winnerIndices.map(i => activePlayers[i].uid);
+      winnerUids = winnerIndices.map((i) => activePlayers[i].uid);
     }
 
     return {
@@ -714,7 +812,11 @@ function advancePhaseAfterTimeout(room: RoomState): RoomState {
   const numP = updatedPlayers.length;
   let firstToAct = (room.dealerIndex + 1) % numP;
   let loop2 = 0;
-  while ((updatedPlayers[firstToAct].hasFolded || updatedPlayers[firstToAct].chips === 0) && loop2 < numP) {
+  while (
+    (updatedPlayers[firstToAct].hasFolded ||
+      updatedPlayers[firstToAct].chips === 0) &&
+    loop2 < numP
+  ) {
     firstToAct = (firstToAct + 1) % numP;
     loop2++;
   }
@@ -734,21 +836,26 @@ function advancePhaseAfterTimeout(room: RoomState): RoomState {
 }
 
 /** Handle player leaving mid-game */
-export function handlePlayerLeave(room: RoomState, leavingUid: string): RoomState {
-  const leavingPlayer = room.players.find(p => p.uid === leavingUid);
+export function handlePlayerLeave(
+  room: RoomState,
+  leavingUid: string,
+): RoomState {
+  const leavingPlayer = room.players.find((p) => p.uid === leavingUid);
   if (!leavingPlayer) return room;
 
   const wasCurrentTurn = room.currentTurnPlayerId === leavingUid;
-  const isSitAndGo = room.gameType === 'sitandgo';
-  const forfeitedChips = isSitAndGo ? leavingPlayer.chips : 0;
+  const isSitAndGo = room.gameType === "sitandgo";
+  const isTournament = !!room.tournamentId;
+  const forfeitedChips = isSitAndGo || isTournament ? leavingPlayer.chips : 0;
 
-  const updatedPlayers = room.players.filter(p => p.uid !== leavingUid);
+  const updatedPlayers = room.players.filter((p) => p.uid !== leavingUid);
 
   if (updatedPlayers.length === 0) {
     return { ...room, players: [], status: RoomStatus.Finished };
   }
 
-  const newHostId = room.hostId === leavingUid ? updatedPlayers[0].uid : room.hostId;
+  const newHostId =
+    room.hostId === leavingUid ? updatedPlayers[0].uid : room.hostId;
 
   // If game in progress and 1 player remains, they win
   if (room.status === RoomStatus.Playing && updatedPlayers.length === 1) {
@@ -763,7 +870,7 @@ export function handlePlayerLeave(room: RoomState, leavingUid: string): RoomStat
       pot: 0,
       winnerId: winner.uid,
       winnerIds: [winner.uid],
-      winningHandName: 'Opponent Left',
+      winningHandName: "Opponent Left",
     };
   }
 
@@ -777,10 +884,14 @@ export function handlePlayerLeave(room: RoomState, leavingUid: string): RoomStat
     };
 
     if (wasCurrentTurn) {
-      const oldIndex = room.players.findIndex(p => p.uid === leavingUid);
+      const oldIndex = room.players.findIndex((p) => p.uid === leavingUid);
       let nextIndex = oldIndex % updatedPlayers.length;
       let lc = 0;
-      while ((updatedPlayers[nextIndex].hasFolded || updatedPlayers[nextIndex].chips === 0) && lc < updatedPlayers.length) {
+      while (
+        (updatedPlayers[nextIndex].hasFolded ||
+          updatedPlayers[nextIndex].chips === 0) &&
+        lc < updatedPlayers.length
+      ) {
         nextIndex = (nextIndex + 1) % updatedPlayers.length;
         lc++;
       }

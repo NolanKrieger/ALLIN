@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../utils/helpers.dart';
 import '../../utils/responsive_utils.dart';
+import '../common/animated_buttons.dart';
 
 // ============================================================================
 // CHEST CARD
@@ -289,18 +290,21 @@ class ModernChestCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return AnimatedTapButton(
       onTap: () => _showChestDialog(context),
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           gradient: LinearGradient(
-            colors: [gradient[0].withValues(alpha: 0.3), gradient[1].withValues(alpha: 0.15)],
+            colors: [gradient[0].withValues(alpha: 0.12), gradient[1].withValues(alpha: 0.04)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.white.withValues(alpha: isBest ? 0.15 : 0.08), width: 1),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isBest ? gradient[0].withValues(alpha: 0.3) : Colors.white.withValues(alpha: 0.06),
+            width: 1,
+          ),
         ),
         child: Row(
           children: [
@@ -308,12 +312,12 @@ class ModernChestCard extends StatelessWidget {
               width: 56,
               height: 56,
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.05),
+                color: gradient[0].withValues(alpha: 0.15),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Center(child: Text(emoji, style: const TextStyle(fontSize: 28))),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -328,19 +332,19 @@ class ModernChestCard extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.08),
+                          color: gradient[0].withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
                           rarity,
                           style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.5),
+                            color: gradient[0].withValues(alpha: 0.8),
                             fontSize: 10,
-                            fontWeight: FontWeight.w500,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
@@ -348,7 +352,7 @@ class ModernChestCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Wrap(
-                    spacing: 4,
+                    spacing: 6,
                     runSpacing: 4,
                     children: rewards
                         .map(
@@ -372,12 +376,12 @@ class ModernChestCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.1),
+                color: Colors.white.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Row(
                 children: [
-                  Text('\u{1F48E}', style: TextStyle(fontSize: 12)),
+                  const Text('\u{1F48E}', style: TextStyle(fontSize: 12)),
                   const SizedBox(width: 4),
                   Text(
                     price.toString(),

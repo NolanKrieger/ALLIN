@@ -9,6 +9,7 @@ import '../logic/betting_round.dart';
 import '../logic/showdown_logic.dart';
 import '../utils/formatters.dart' as fmt;
 import '../utils/helpers.dart';
+import '../services/user_preferences.dart';
 import 'game_screen.dart';
 
 /// Mixin containing all game state variables and game logic for the poker game.
@@ -253,6 +254,7 @@ mixin GameFlowLogicMixin on State<GameScreen> {
 
       if (action == 'fold') {
         foldedCards = List.from(playerCards);
+        UserPreferences.recordFold();
       }
 
       final result = PlayerActions.processAction(
@@ -562,12 +564,21 @@ mixin GameFlowLogicMixin on State<GameScreen> {
       pot = 0;
     });
 
+    // Record stats when player wins at showdown
+    final playerWinnings = winnings[0] ?? 0;
+    if (playerWinnings > 0 && !playerHasFolded) {
+      final handType = showdownHands[0]?.description ?? '';
+      UserPreferences.recordHandWon(handType, playerWinnings);
+      if (playerIsAllIn) UserPreferences.recordAllInWon();
+    }
+
     Future.delayed(const Duration(seconds: 2), () {
       if (mounted) _checkGameOver();
     });
   }
 
   void _endHand({required int winnerSeat}) {
+    final wonPot = pot;
     setState(() {
       if (winnerSeat == 0) {
         playerChips += pot;
@@ -576,6 +587,13 @@ mixin GameFlowLogicMixin on State<GameScreen> {
       }
       pot = 0;
     });
+
+    // Record stats when player wins by making everyone fold
+    if (winnerSeat == 0) {
+      UserPreferences.recordHandWon('', wonPot); // No hand type for fold wins
+      UserPreferences.recordBluffWin();
+      if (playerIsAllIn) UserPreferences.recordAllInWon();
+    }
 
     Future.delayed(const Duration(seconds: 2), () {
       if (mounted) _checkGameOver();
@@ -586,11 +604,13 @@ mixin GameFlowLogicMixin on State<GameScreen> {
     bots = bots.where((b) => b.chips > 0).toList();
 
     if (playerChips <= 0) {
+      UserPreferences.recordGamePlayed(won: false);
       showBuyBackDialog();
       return;
     }
 
     if (bots.isEmpty) {
+      UserPreferences.recordGamePlayed(won: true);
       setState(() => initializeBots());
       Future.delayed(const Duration(milliseconds: 500), () {
         if (mounted) {

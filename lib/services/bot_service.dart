@@ -19,7 +19,7 @@ class BotService {
     return _auth!;
   }
 
-  static bool get _isWindows => defaultTargetPlatform == TargetPlatform.windows;
+  static bool get _isWindows => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
   /// Bot names for variety
   static const botNames = [

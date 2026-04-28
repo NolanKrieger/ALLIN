@@ -13,6 +13,8 @@ class SngResultsScreen extends StatelessWidget {
   final int peakChips;
   final Duration duration;
   final int buyIn;
+  final int? chipBonus;   // Bracket chip bonus (ranked mode only)
+  final bool isRanked;    // Whether this was a ranked game
 
   const SngResultsScreen({
     super.key,
@@ -25,6 +27,8 @@ class SngResultsScreen extends StatelessWidget {
     required this.peakChips,
     required this.duration,
     required this.buyIn,
+    this.chipBonus,
+    this.isRanked = false,
   });
 
   @override
@@ -45,6 +49,10 @@ class SngResultsScreen extends StatelessWidget {
                 _buildPlacementLabel(),
                 const SizedBox(height: 20),
                 _buildEloBadge(),
+                if (chipBonus != null && chipBonus! > 0) ...[
+                  const SizedBox(height: 12),
+                  _buildChipBonusBadge(),
+                ],
                 const SizedBox(height: 28),
                 _buildStatsCard(),
                 const SizedBox(height: 32),
@@ -219,6 +227,34 @@ class SngResultsScreen extends StatelessWidget {
     );
   }
 
+  // --- Chip Bonus Badge (ranked only) ---
+
+  Widget _buildChipBonusBadge() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF22C55E).withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFF22C55E).withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.monetization_on, color: Color(0xFF22C55E), size: 20),
+          const SizedBox(width: 8),
+          Text(
+            '+${chipBonus!} chips',
+            style: const TextStyle(
+              color: Color(0xFF22C55E),
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   // --- Stats Card ---
 
   Widget _buildStatsCard() {
@@ -278,7 +314,7 @@ class SngResultsScreen extends StatelessWidget {
                 child: _StatTile(
                   icon: Icons.attach_money,
                   label: 'Buy-in',
-                  value: formatChips(buyIn),
+                  value: buyIn == 0 ? 'FREE' : formatChips(buyIn),
                 ),
               ),
               Expanded(

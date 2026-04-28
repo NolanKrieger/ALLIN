@@ -1,3 +1,5 @@
+import '../services/user_preferences.dart';
+
 /// Available avatars in the game
 class GameAvatars {
   /// All available avatars with their unlock status
@@ -20,10 +22,27 @@ class GameAvatars {
   /// Number of avatars unlocked by default
   static const int defaultUnlocked = 3;
 
-  /// Check if an avatar is unlocked
+  /// Check if an avatar is unlocked based on player progress
   static bool isUnlocked(int index) {
     if (index < defaultUnlocked) return true;
-    return false;
+    switch (index) {
+      case 3:
+        return UserPreferences.hasProPass;
+      case 4:
+        return UserPreferences.playerLevel >= 10;
+      case 5:
+        return UserPreferences.playerLevel >= 20;
+      case 6:
+        return UserPreferences.playerLevel >= 30;
+      case 7:
+        return UserPreferences.playerLevel >= 40;
+      case 8:
+        return UserPreferences.gamesWon >= 100;
+      case 9:
+        return UserPreferences.handsPlayed >= 500;
+      default:
+        return false;
+    }
   }
 
   /// Get unlock requirement text for locked avatars

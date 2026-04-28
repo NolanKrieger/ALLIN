@@ -18,5 +18,6 @@
   },
   "dart.lineLength": 120,
   "dart.previewFlutterUiGuides": true,
-  "dart.previewFlutterUiGuidesCustomTracking": true
+  "dart.previewFlutterUiGuidesCustomTracking": true,
+  "cmake.sourceDirectory": "C:/Users/Shadow18712/Desktop/NJ Development/ALLIN2/windows"
 }

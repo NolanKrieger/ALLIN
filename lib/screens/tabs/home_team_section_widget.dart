@@ -2,6 +2,81 @@ import 'package:flutter/material.dart';
 import '../../models/team.dart';
 import '../../widgets/common/animated_buttons.dart';
 
+class _InvitesBanner extends StatelessWidget {
+  final int count;
+  final VoidCallback onTap;
+  const _InvitesBanner({required this.count, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedTapButton(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              const Color(0xFFFFD700).withValues(alpha: 0.18),
+              const Color(0xFFFFD700).withValues(alpha: 0.08),
+            ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: const Color(0xFFFFD700).withValues(alpha: 0.4),
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFD700).withValues(alpha: 0.2),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.mail_rounded,
+                color: Color(0xFFFFD700),
+                size: 18,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    count == 1
+                        ? 'You have a team invite!'
+                        : 'You have $count team invites!',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    'Tap to review',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.65),
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: Colors.white.withValues(alpha: 0.6),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class HomeTeamSection extends StatelessWidget {
   final Team? userTeam;
   final bool clubExpanded;
@@ -11,6 +86,8 @@ class HomeTeamSection extends StatelessWidget {
   final VoidCallback onCreateTeam;
   final VoidCallback onBrowseTeams;
   final Widget? teamChatDropdown;
+  final int pendingInviteCount;
+  final VoidCallback? onShowInvites;
 
   const HomeTeamSection({
     super.key,
@@ -22,6 +99,8 @@ class HomeTeamSection extends StatelessWidget {
     required this.onCreateTeam,
     required this.onBrowseTeams,
     this.teamChatDropdown,
+    this.pendingInviteCount = 0,
+    this.onShowInvites,
   });
 
   @override
@@ -112,7 +191,41 @@ class HomeTeamSection extends StatelessWidget {
                         ),
                       ),
                     ] else ...[
-                      Icon(Icons.groups_rounded, color: Colors.white.withValues(alpha: 0.6), size: 24),
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Icon(Icons.groups_rounded,
+                              color: Colors.white.withValues(alpha: 0.6),
+                              size: 24),
+                          if (pendingInviteCount > 0)
+                            Positioned(
+                              right: -6,
+                              top: -4,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 5, vertical: 2),
+                                decoration: const BoxDecoration(
+                                  color: Color(0xFFFFD700),
+                                  borderRadius:
+                                      BorderRadius.all(Radius.circular(8)),
+                                ),
+                                constraints: const BoxConstraints(
+                                    minWidth: 16, minHeight: 16),
+                                child: Text(
+                                  pendingInviteCount > 9
+                                      ? '9+'
+                                      : '$pendingInviteCount',
+                                  style: const TextStyle(
+                                    color: Color(0xFF0A0A0A),
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ],
                     const SizedBox(width: 12),
                     Expanded(
@@ -196,6 +309,13 @@ class HomeTeamSection extends StatelessWidget {
                       ),
                       child: Column(
                         children: [
+                          if (pendingInviteCount > 0 && onShowInvites != null) ...[
+                            _InvitesBanner(
+                              count: pendingInviteCount,
+                              onTap: onShowInvites!,
+                            ),
+                            const SizedBox(height: 16),
+                          ],
                           Icon(Icons.groups_outlined, color: Colors.white.withValues(alpha: 0.3), size: 40),
                           const SizedBox(height: 12),
                           const Text(

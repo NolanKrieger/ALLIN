@@ -2,6 +2,7 @@
   "permissions": {
     "allow": [
       "Bash(ls:*)",
+      "mcp__playwright",
       "Bash(find:*)",
       "Bash(git add:*)",
       "Bash(git commit:*)",
@@ -43,7 +44,15 @@
       "Bash(tail:*)",
       "mcp__ide__getDiagnostics",
       "Bash(cd:*)",
-      "Bash(cd \"C:/Users/Shadow18712/Desktop/projects/ALLIN2\" && git fetch origin main 2>&1)"
+      "Bash(cd \"C:/Users/Shadow18712/Desktop/projects/ALLIN2\" && git fetch origin main 2>&1)",
+      "Bash(cd \"C:/Users/Shadow18712/Desktop/projects/ALLIN2\" && git push -u origin main 2>&1)",
+      "Bash(true:*)",
+      "Bash(head:*)",
+      "Bash(flutter:*)",
+      "Bash(firebase:*)",
+      "WebSearch",
+      "WebFetch(domain:blog.flutter.dev)",
+      "Bash(dart fix:*)"
     ]
   }
 }

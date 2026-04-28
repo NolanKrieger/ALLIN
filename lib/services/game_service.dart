@@ -350,11 +350,12 @@ class GameService {
 
   /// Quick play matchmaking (server finds or creates a room)
   /// Server validates and deducts buy-in before matchmaking.
-  Future<String> quickPlay({required int bigBlind, required int startingChips}) async {
+  Future<String> quickPlay({required int bigBlind, required int startingChips, bool fillBots = false}) async {
     if (_useSocket) {
       final result = await _socketService.quickPlay(
         bigBlind: bigBlind,
         startingChips: startingChips,
+        fillBots: fillBots,
       );
       if (result['success'] == false) {
         throw Exception(result['error'] ?? 'Failed to join game');
@@ -366,12 +367,13 @@ class GameService {
 
   /// Sit & Go matchmaking (server finds or creates a tournament room)
   /// Server validates and deducts buy-in before matchmaking.
-  Future<String> joinSitAndGo({required int buyIn, required int startingChips, int? maxPlayers}) async {
+  Future<String> joinSitAndGo({required int buyIn, required int startingChips, int? maxPlayers, bool fillBots = false}) async {
     if (_useSocket) {
       final result = await _socketService.sitAndGo(
         buyIn: buyIn,
         startingChips: startingChips,
         maxPlayers: maxPlayers,
+        fillBots: fillBots,
       );
       if (result['success'] == false) {
         throw Exception(result['error'] ?? 'Failed to join tournament');

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../services/user_preferences.dart';
 import '../../utils/helpers.dart';
 import '../../utils/responsive_utils.dart';
 import '../../widgets/profile/profile_stat_widgets.dart';
@@ -148,6 +149,7 @@ void showGiftDialog(BuildContext context, String friendName) {
                   flex: 2,
                   child: ElevatedButton(
                     onPressed: () {
+                      UserPreferences.recordGiftSent();
                       Navigator.pop(context);
                       showFeedback(context, 'Sent gift to $friendName!', type: FeedbackType.success);
                     },

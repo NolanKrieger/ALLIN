@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -6,6 +7,17 @@ import '../models/avatar.dart';
 
 /// Service for managing user preferences stored locally
 class UserPreferences {
+  // --- Change notification stream ---
+  static final StreamController<void> _statsChangedController =
+      StreamController<void>.broadcast();
+
+  /// Fires whenever any tracked stat is updated.
+  /// Subscribe to this in widgets that display stats so they can rebuild.
+  static Stream<void> get statsChanged => _statsChangedController.stream;
+
+  static void _notifyStatsChanged() {
+    _statsChangedController.add(null);
+  }
   static const String _usernameKey = 'username';
   static const String _hasSetUsernameKey = 'has_set_username';
   static const String _cachedUidKey = 'cached_uid';
@@ -20,6 +32,8 @@ class UserPreferences {
   static const String _hasProPassKey = 'has_pro_pass';
   static const String _proPassTierKey = 'pro_pass_tier';
   static const String _proPassXpKey = 'pro_pass_xp';
+  static const String _playerLevelKey = 'player_level';
+  static const String _playerXpKey = 'player_xp';
   static const int _defaultChips = 1000; // Must match CurrencyService.defaultChips
   static const int _defaultGems = 100; // Must match CurrencyService.defaultGems
 
@@ -52,6 +66,15 @@ class UserPreferences {
   static const String _chipHistoryKey = 'chip_history';
   static const String _eloHistoryKey = 'elo_history';
   static const int _maxHistoryEntries = 500;
+
+  // Achievement tracking keys
+  static const String _wheelSpinsKey = 'wheel_spins';
+  static const String _foldsCountKey = 'folds_count';
+  static const String _multiplayerGamesKey = 'multiplayer_games';
+  static const String _bluffWinsKey = 'bluff_wins';
+  static const String _giftsSentKey = 'gifts_sent';
+  static const String _playTimeMinutesKey = 'play_time_minutes';
+  static const String _friendsCountKey = 'friends_count';
 
   static SharedPreferences? _prefs;
   static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
@@ -215,6 +238,8 @@ class UserPreferences {
     await _prefs?.remove(_hasProPassKey);
     await _prefs?.remove(_proPassTierKey);
     await _prefs?.remove(_proPassXpKey);
+    await _prefs?.remove(_playerLevelKey);
+    await _prefs?.remove(_playerXpKey);
     await _prefs?.remove(_gamesPlayedKey);
     await _prefs?.remove(_gamesWonKey);
     await _prefs?.remove(_handsPlayedKey);
@@ -244,6 +269,13 @@ class UserPreferences {
     await _prefs?.remove(_sngGamesPlayedKey);
     await _prefs?.remove(_chipHistoryKey);
     await _prefs?.remove(_eloHistoryKey);
+    await _prefs?.remove(_wheelSpinsKey);
+    await _prefs?.remove(_foldsCountKey);
+    await _prefs?.remove(_multiplayerGamesKey);
+    await _prefs?.remove(_bluffWinsKey);
+    await _prefs?.remove(_giftsSentKey);
+    await _prefs?.remove(_playTimeMinutesKey);
+    await _prefs?.remove(_friendsCountKey);
     _cachedRandomName = null; // Clear cached random name
   }
 
@@ -319,6 +351,7 @@ class UserPreferences {
   static Future<void> setChips(int amount) async {
     await _prefs?.setInt(_chipsKey, amount);
     await _recordChipSnapshot(amount);
+    _notifyStatsChanged();
   }
 
   /// Add chips to balance
@@ -343,6 +376,7 @@ class UserPreferences {
   /// Set gem balance
   static Future<void> setGems(int amount) async {
     await _prefs?.setInt(_gemsKey, amount);
+    _notifyStatsChanged();
   }
 
   /// Add gems to balance
@@ -389,11 +423,11 @@ class UserPreferences {
     return _prefs?.getInt(_luckyHandWinsKey) ?? 0;
   }
 
-  /// Record a lucky hand win and add bonus chips
+  /// Record a lucky hand win and add bonus chips (percentage of current balance)
   static Future<int> recordLuckyHandWin() async {
     _refreshLuckyHandIfNeeded();
     final currentWins = luckyHandWinsToday;
-    final bonus = todaysLuckyHand.bonusReward;
+    final bonus = todaysLuckyHand.calculateBonus(chips);
 
     await _prefs?.setInt(_luckyHandWinsKey, currentWins + 1);
     await addChips(bonus);
@@ -450,6 +484,7 @@ class UserPreferences {
   /// Set Pro Pass tier
   static Future<void> setProPassTier(int tier) async {
     await _prefs?.setInt(_proPassTierKey, tier.clamp(1, 50));
+    _notifyStatsChanged();
   }
 
   /// Get current Pro Pass XP
@@ -460,6 +495,7 @@ class UserPreferences {
   /// Set Pro Pass XP
   static Future<void> setProPassXp(int xp) async {
     await _prefs?.setInt(_proPassXpKey, xp);
+    _notifyStatsChanged();
   }
 
   /// Get XP required for a specific tier
@@ -488,6 +524,55 @@ class UserPreferences {
   }
 
   // ============================================================================
+  // PLAYER LEVEL & XP (permanent progression, no cap)
+  // ============================================================================
+
+  /// Get current player level (default 1)
+  static int get playerLevel {
+    return _prefs?.getInt(_playerLevelKey) ?? 1;
+  }
+
+  /// Set player level
+  static Future<void> setPlayerLevel(int level) async {
+    await _prefs?.setInt(_playerLevelKey, level);
+    _notifyStatsChanged();
+  }
+
+  /// Get current player XP (default 0)
+  static int get playerXp {
+    return _prefs?.getInt(_playerXpKey) ?? 0;
+  }
+
+  /// Set player XP
+  static Future<void> setPlayerXp(int xp) async {
+    await _prefs?.setInt(_playerXpKey, xp);
+    _notifyStatsChanged();
+  }
+
+  /// XP required to advance from a given level: 100 + (level * 100)
+  static int xpForLevel(int level) {
+    return 100 + (level * 100);
+  }
+
+  /// Add player XP and handle automatic level-ups. Returns levels gained.
+  static Future<int> addPlayerXp(int amount) async {
+    int currentXp = playerXp + amount;
+    int currentLevel = playerLevel;
+    int levelsGained = 0;
+
+    while (currentXp >= xpForLevel(currentLevel)) {
+      currentXp -= xpForLevel(currentLevel);
+      currentLevel++;
+      levelsGained++;
+    }
+
+    await setPlayerXp(currentXp);
+    await setPlayerLevel(currentLevel);
+
+    return levelsGained;
+  }
+
+  // ============================================================================
   // ELO RATING
   // ============================================================================
 
@@ -498,6 +583,7 @@ class UserPreferences {
   static Future<void> setEloRating(int rating) async {
     await _prefs?.setInt(_eloRatingKey, rating);
     await _recordEloSnapshot(rating);
+    _notifyStatsChanged();
   }
 
   /// Get total SNG games played (local cache)
@@ -506,6 +592,7 @@ class UserPreferences {
   /// Increment SNG games played
   static Future<void> incrementSngGamesPlayed() async {
     await _prefs?.setInt(_sngGamesPlayedKey, sngGamesPlayed + 1);
+    _notifyStatsChanged();
   }
 
   // ============================================================================
@@ -612,6 +699,15 @@ class UserPreferences {
   static int get bestWinStreak => _prefs?.getInt(_bestWinStreakKey) ?? 0;
   static int get dailyBonusClaims => _prefs?.getInt(_dailyBonusClaimsKey) ?? 0;
 
+  // Achievement-specific stats
+  static int get wheelSpins => _prefs?.getInt(_wheelSpinsKey) ?? 0;
+  static int get foldsCount => _prefs?.getInt(_foldsCountKey) ?? 0;
+  static int get multiplayerGames => _prefs?.getInt(_multiplayerGamesKey) ?? 0;
+  static int get bluffWins => _prefs?.getInt(_bluffWinsKey) ?? 0;
+  static int get giftsSent => _prefs?.getInt(_giftsSentKey) ?? 0;
+  static int get playTimeMinutes => _prefs?.getInt(_playTimeMinutesKey) ?? 0;
+  static int get friendsCount => _prefs?.getInt(_friendsCountKey) ?? 0;
+
   // --- Daily Spin ---
 
   /// Whether the user can spin today (hasn't spun yet today).
@@ -627,6 +723,7 @@ class UserPreferences {
   /// Record that the user has spun today.
   static Future<void> recordDailySpin() async {
     await _prefs?.setString(_lastDailySpinKey, DateTime.now().toIso8601String());
+    _notifyStatsChanged();
   }
 
   /// Record a game played
@@ -642,8 +739,10 @@ class UserPreferences {
     } else {
       await _prefs?.setInt(_currentWinStreakKey, 0);
     }
-    // Award XP for playing
+    // Award XP for playing (these call _notifyStatsChanged internally)
     await addProPassXp(won ? 50 : 10);
+    await addPlayerXp(won ? 50 : 10);
+    _notifyStatsChanged();
   }
 
   /// Record a hand won with specific hand type
@@ -656,7 +755,8 @@ class UserPreferences {
       await _prefs?.setInt(_biggestPotKey, potSize);
     }
 
-    // Record by hand type
+    // Record by hand type (skip for fold wins where hand wasn't evaluated)
+    if (handType.isEmpty) return;
     final type = handType.toLowerCase();
     if (type.contains('royal')) {
       await _prefs?.setInt(_royalFlushesKey, royalFlushes + 1);
@@ -682,29 +782,80 @@ class UserPreferences {
 
     // Award XP for winning hand
     await addProPassXp(5);
+    await addPlayerXp(15);
+    _notifyStatsChanged();
   }
 
   /// Record an all-in win
   static Future<void> recordAllInWon() async {
     await _prefs?.setInt(_allInsWonKey, allInsWon + 1);
     await addProPassXp(25);
+    await addPlayerXp(25);
+    _notifyStatsChanged();
   }
 
   /// Record a Sit & Go tournament win
   static Future<void> recordSitAndGoWin() async {
     await _prefs?.setInt(_sitAndGoWinsKey, sitAndGoWins + 1);
     await addProPassXp(100);
+    await addPlayerXp(75);
+    _notifyStatsChanged();
   }
 
   /// Record daily bonus claim
   static Future<void> recordDailyBonusClaim() async {
     await _prefs?.setInt(_dailyBonusClaimsKey, dailyBonusClaims + 1);
     await addProPassXp(20);
+    await addPlayerXp(25);
+    _notifyStatsChanged();
+  }
+
+  /// Record a wheel spin
+  static Future<void> recordWheelSpin() async {
+    await _prefs?.setInt(_wheelSpinsKey, wheelSpins + 1);
+    _notifyStatsChanged();
+  }
+
+  /// Record a fold
+  static Future<void> recordFold() async {
+    await _prefs?.setInt(_foldsCountKey, foldsCount + 1);
+    _notifyStatsChanged();
+  }
+
+  /// Record a multiplayer game played
+  static Future<void> recordMultiplayerGame() async {
+    await _prefs?.setInt(_multiplayerGamesKey, multiplayerGames + 1);
+    _notifyStatsChanged();
+  }
+
+  /// Record a bluff win (won hand without showdown)
+  static Future<void> recordBluffWin() async {
+    await _prefs?.setInt(_bluffWinsKey, bluffWins + 1);
+    _notifyStatsChanged();
+  }
+
+  /// Record a gift sent
+  static Future<void> recordGiftSent() async {
+    await _prefs?.setInt(_giftsSentKey, giftsSent + 1);
+    _notifyStatsChanged();
+  }
+
+  /// Add play time in minutes
+  static Future<void> addPlayTimeMinutes(int minutes) async {
+    await _prefs?.setInt(_playTimeMinutesKey, playTimeMinutes + minutes);
+    _notifyStatsChanged();
+  }
+
+  /// Update friends count (called when friends list changes)
+  static Future<void> updateFriendsCount(int count) async {
+    await _prefs?.setInt(_friendsCountKey, count);
+    _notifyStatsChanged();
   }
 
   /// Get achievement progress for a specific achievement ID
   static int getAchievementProgress(String achievementId) {
     switch (achievementId) {
+      // Hands
       case 'hands_won':
         return handsWon;
       case 'flush':
@@ -713,6 +864,7 @@ class UserPreferences {
         return straights;
       case 'full_house':
         return fullHouses;
+      // Wins
       case 'games_won':
         return gamesWon;
       case 'win_streak':
@@ -721,12 +873,34 @@ class UserPreferences {
         return sitAndGoWins;
       case 'all_in':
         return allInsWon;
+      // Chips
       case 'chip_earner':
         return totalChipsWon;
       case 'big_pot':
         return biggestPot;
       case 'daily_bonus':
         return dailyBonusClaims;
+      case 'wheel_spin':
+        return wheelSpins;
+      // Social
+      case 'friends':
+        return friendsCount;
+      case 'multiplayer':
+        return multiplayerGames;
+      case 'team':
+        return proPassXp; // Team XP maps to Pro Pass XP earned
+      case 'gifter':
+        return giftsSent;
+      // Skills
+      case 'bluffer':
+        return bluffWins;
+      case 'folder':
+        return foldsCount;
+      // Special
+      case 'level':
+        return playerLevel;
+      case 'play_time':
+        return playTimeMinutes ~/ 60; // Convert minutes to hours
       default:
         return 0;
     }

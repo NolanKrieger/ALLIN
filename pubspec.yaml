@@ -49,6 +49,12 @@ dependencies:
   # Socket.IO client for real-time game server communication
   socket_io_client: ^3.0.2
 
+  # In-app purchases (iOS/Android consumables & subscriptions)
+  in_app_purchase: ^3.2.0
+
+  # Google Mobile Ads (rewarded ads for free chips)
+  google_mobile_ads: ^5.2.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

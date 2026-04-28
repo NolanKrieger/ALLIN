@@ -33,127 +33,18 @@ class MultiplayerPlayersRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isShowdown = room.phase == 'showdown';
-    final isSitAndGo = room.gameType.contains('sitandgo');
-    final totalPlayers = opponents.length + 1; // Include current player count
 
-    // Include player in row when we have 6+ total players (like practice mode)
-    final includePlayerInRow = isSitAndGo && totalPlayers > 5;
-
-    // Build all participants when including player in row
-    final allParticipants = <GamePlayer>[];
-    if (includePlayerInRow) {
-      // Rebuild the list in seat order with current player included
-      for (final player in room.players) {
-        allParticipants.add(player);
-      }
-    }
-
-    final displayList = includePlayerInRow ? allParticipants : opponents;
-    final shouldCenterActivePlayer = displayList.length >= 4 && isSitAndGo;
+    // Always show only opponents (never include self — we're at the bottom)
+    final displayList = opponents;
     const maxVisible = 5;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 150),
-      height: isShowdown ? 170 : 110, // Match GameScreen heights
+      height: isShowdown ? 170 : 110,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          // For Sit and Go with many participants, center on active player with sliding animation
-          if (shouldCenterActivePlayer) {
-            // Find the index of the current turn player in display list
-            int activeIndex = displayList.indexWhere((p) => p.uid == room.currentTurnPlayerId);
-
-            // If current turn player not found, find the next player who will act
-            if (activeIndex == -1) {
-              final allPlayers = room.players;
-              final currentTurnIdx = allPlayers.indexWhere((p) => p.uid == room.currentTurnPlayerId);
-
-              if (currentTurnIdx != -1) {
-                // Find this player in display list
-                activeIndex = displayList.indexWhere((p) => p.uid == allPlayers[currentTurnIdx].uid);
-              }
-
-              if (activeIndex == -1) {
-                // Find the next non-folded player in turn order
-                for (int i = 0; i < allPlayers.length; i++) {
-                  final player = allPlayers[i];
-                  if (!player.hasFolded) {
-                    activeIndex = displayList.indexWhere((p) => p.uid == player.uid);
-                    if (activeIndex != -1) break;
-                  }
-                }
-              }
-
-              // Fallback to middle if we still can't find one
-              if (activeIndex == -1) {
-                activeIndex = displayList.length ~/ 2;
-              }
-            }
-
-            final totalParticipants = displayList.length;
-
-            // Calculate the offset to center the active player
-            // Active player should be at position 2 (middle of 5 visible slots: 0,1,2,3,4)
-            const centerSlot = maxVisible ~/ 2; // = 2
-
-            // Calculate where each participant should be positioned
-            // The active player goes to centerSlot, others are relative to that
-            final availableWidth = constraints.maxWidth;
-            const avatarWidth = 80.0;
-            const avatarMargin = 8.0;
-            const slotWidth = avatarWidth + avatarMargin;
-            final rowWidth = maxVisible * slotWidth;
-            final rowStartX = (availableWidth - rowWidth) / 2;
-
-            // Build visible slots with circular wrapping
-            // E.g., if activeIndex=0 and total=7, show: 5, 6, 0, 1, 2
-            final visibleIndices = <int>[];
-            for (int slot = 0; slot < maxVisible; slot++) {
-              final offset = slot - centerSlot; // -2, -1, 0, 1, 2
-              final idx = (activeIndex + offset + totalParticipants) % totalParticipants;
-              visibleIndices.add(idx);
-            }
-
-            return Stack(
-              clipBehavior: Clip.none,
-              children: [
-                for (int slot = 0; slot < visibleIndices.length; slot++)
-                  Builder(
-                    key: ValueKey(displayList[visibleIndices[slot]].uid),
-                    builder: (context) {
-                      final participantIndex = visibleIndices[slot];
-                      final participant = displayList[participantIndex];
-                      final isCurrentPlayer = participant.uid == currentUserId;
-                      final isTheirTurn = room.currentTurnPlayerId == participant.uid;
-
-                      // Calculate x position for this slot
-                      final xPos = rowStartX + (slot * slotWidth);
-
-                      return AnimatedPositioned(
-                        key: ValueKey('pos_${participant.uid}'),
-                        duration: const Duration(milliseconds: 400),
-                        curve: Curves.easeOutCubic,
-                        left: xPos,
-                        top: 0,
-                        bottom: 0,
-                        child: ParticipantAvatar(
-                          player: participant,
-                          room: room,
-                          isCurrentPlayer: isCurrentPlayer,
-                          isTheirTurn: isTheirTurn,
-                          remainingSeconds: remainingSeconds,
-                          showdownAnimationComplete: showdownAnimationComplete,
-                          onTap: () => onPlayerTap(participant),
-                        ),
-                      );
-                    },
-                  ),
-              ],
-            );
-          }
-
-          // Default behavior for smaller games - always show 5 slots
-          const totalSlots = 5;
+          final totalSlots = displayList.length.clamp(1, maxVisible);
 
           final row = Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -161,19 +52,17 @@ class MultiplayerPlayersRow extends StatelessWidget {
             children: List.generate(totalSlots, (index) {
               if (index < displayList.length) {
                 final player = displayList[index];
-                final isCurrentPlayer = player.uid == currentUserId;
                 final isTheirTurn = room.currentTurnPlayerId == player.uid;
                 return ParticipantAvatar(
                   player: player,
                   room: room,
-                  isCurrentPlayer: isCurrentPlayer,
+                  isCurrentPlayer: false,
                   isTheirTurn: isTheirTurn,
                   remainingSeconds: remainingSeconds,
                   showdownAnimationComplete: showdownAnimationComplete,
                   onTap: () => onPlayerTap(player),
                 );
               } else {
-                // Empty slot - show "+" invite button
                 return _EmptyPlayerSlot(onTap: onInviteTap);
               }
             }),

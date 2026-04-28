@@ -4,6 +4,7 @@ import 'package:socket_io_client/socket_io_client.dart' as io;
 import '../config/socket_config.dart';
 import '../models/game_room.dart';
 import '../models/client_game_state.dart';
+import '../models/tournament.dart';
 import 'user_preferences.dart';
 
 /// Singleton Socket.IO connection manager.
@@ -23,6 +24,14 @@ class SocketService {
   final _connectedController = StreamController<bool>.broadcast();
   final _balanceController = StreamController<int>.broadcast();
   final _sngResultsController = StreamController<Map<String, dynamic>>.broadcast();
+  final _tournamentStateController = StreamController<Tournament>.broadcast();
+  final _tournamentListChangedController = StreamController<void>.broadcast();
+  final _tournamentSeatedController = StreamController<Map<String, dynamic>>.broadcast();
+  final _tournamentMovedController = StreamController<Map<String, dynamic>>.broadcast();
+  final _tournamentBlindUpController = StreamController<Map<String, dynamic>>.broadcast();
+  final _tournamentEliminatedController = StreamController<Map<String, dynamic>>.broadcast();
+  final _tournamentStartedController = StreamController<Map<String, dynamic>>.broadcast();
+  final _tournamentFinishedController = StreamController<Map<String, dynamic>>.broadcast();
 
   /// Stream of game state updates (filtered, no deck/opponent cards)
   Stream<ClientGameState?> get gameStateStream => _gameStateController.stream;
@@ -44,6 +53,30 @@ class SocketService {
 
   /// Stream of SNG results (ELO changes, placements)
   Stream<Map<String, dynamic>> get sngResultsStream => _sngResultsController.stream;
+
+  /// Stream of full tournament state updates (registration, blind levels, etc.)
+  Stream<Tournament> get tournamentStateStream => _tournamentStateController.stream;
+
+  /// Fires when the global tournament list changes (one created/cancelled/finished)
+  Stream<void> get tournamentListChangedStream => _tournamentListChangedController.stream;
+
+  /// Fires when this client is seated at a tournament table {tournamentId, roomId}
+  Stream<Map<String, dynamic>> get tournamentSeatedStream => _tournamentSeatedController.stream;
+
+  /// Fires when this client is moved to another table mid-tournament {tournamentId, roomId}
+  Stream<Map<String, dynamic>> get tournamentMovedStream => _tournamentMovedController.stream;
+
+  /// Fires when blinds advance — payload includes new level/blinds/timer info
+  Stream<Map<String, dynamic>> get tournamentBlindUpStream => _tournamentBlindUpController.stream;
+
+  /// Fires for the eliminated player {tournamentId, place}
+  Stream<Map<String, dynamic>> get tournamentEliminatedStream => _tournamentEliminatedController.stream;
+
+  /// Fires when a tournament begins {tournamentId, startedAt}
+  Stream<Map<String, dynamic>> get tournamentStartedStream => _tournamentStartedController.stream;
+
+  /// Fires when a tournament concludes — payload has placements
+  Stream<Map<String, dynamic>> get tournamentFinishedStream => _tournamentFinishedController.stream;
 
   bool get isConnected => _socket?.connected ?? false;
 
@@ -152,6 +185,82 @@ class SocketService {
         _sngResultsController.add(map);
       } catch (e) {
         debugPrint('[SocketService] Error parsing sng:results: $e');
+      }
+    });
+
+    // Tournament events
+    _socket!.on('tournament:state', (data) {
+      try {
+        final t = Tournament.fromJson(Map<String, dynamic>.from(data as Map));
+        _tournamentStateController.add(t);
+      } catch (e) {
+        debugPrint('[SocketService] Error parsing tournament:state: $e');
+      }
+    });
+
+    _socket!.on('tournament:list_changed', (_) {
+      _tournamentListChangedController.add(null);
+    });
+
+    _socket!.on('tournament:seated', (data) {
+      try {
+        _tournamentSeatedController.add(Map<String, dynamic>.from(data as Map));
+      } catch (e) {
+        debugPrint('[SocketService] Error parsing tournament:seated: $e');
+      }
+    });
+
+    _socket!.on('tournament:moved', (data) {
+      try {
+        _tournamentMovedController.add(Map<String, dynamic>.from(data as Map));
+      } catch (e) {
+        debugPrint('[SocketService] Error parsing tournament:moved: $e');
+      }
+    });
+
+    _socket!.on('tournament:blind_up', (data) {
+      try {
+        _tournamentBlindUpController.add(Map<String, dynamic>.from(data as Map));
+      } catch (e) {
+        debugPrint('[SocketService] Error parsing tournament:blind_up: $e');
+      }
+    });
+
+    _socket!.on('tournament:eliminated', (data) {
+      try {
+        _tournamentEliminatedController.add(Map<String, dynamic>.from(data as Map));
+      } catch (e) {
+        debugPrint('[SocketService] Error parsing tournament:eliminated: $e');
+      }
+    });
+
+    _socket!.on('tournament:started', (data) {
+      try {
+        _tournamentStartedController.add(Map<String, dynamic>.from(data as Map));
+      } catch (e) {
+        debugPrint('[SocketService] Error parsing tournament:started: $e');
+      }
+    });
+
+    _socket!.on('tournament:finished', (data) {
+      try {
+        _tournamentFinishedController.add(Map<String, dynamic>.from(data as Map));
+      } catch (e) {
+        debugPrint('[SocketService] Error parsing tournament:finished: $e');
+      }
+    });
+
+    // Cash game ELO updates (when a player leaves a cash table)
+    _socket!.on('cash:elo_update', (data) {
+      try {
+        final map = Map<String, dynamic>.from(data as Map);
+        final newElo = (map['newElo'] as num?)?.toInt();
+        if (newElo != null) {
+          UserPreferences.setEloRating(newElo);
+        }
+        debugPrint('[SocketService] Cash ELO update: delta=${map['eloDelta']}, newElo=$newElo');
+      } catch (e) {
+        debugPrint('[SocketService] Error parsing cash:elo_update: $e');
       }
     });
 
@@ -285,11 +394,12 @@ class SocketService {
   }
 
   /// Quick play matchmaking
-  Future<Map<String, dynamic>> quickPlay({required int bigBlind, required int startingChips, int? avatarIndex}) {
+  Future<Map<String, dynamic>> quickPlay({required int bigBlind, required int startingChips, int? avatarIndex, bool fillBots = false}) {
     return emitAsync('lobby:quickplay', {
       'bigBlind': bigBlind,
       'startingChips': startingChips,
       'avatarIndex': avatarIndex ?? UserPreferences.avatarIndex,
+      if (fillBots) 'fillBots': true,
     });
   }
 
@@ -299,12 +409,14 @@ class SocketService {
     required int startingChips,
     int? maxPlayers,
     int? avatarIndex,
+    bool fillBots = false,
   }) {
     return emitAsync('lobby:sitandgo', {
       'buyIn': buyIn,
       'startingChips': startingChips,
       'maxPlayers': maxPlayers,
       'avatarIndex': avatarIndex ?? UserPreferences.avatarIndex,
+      if (fillBots) 'fillBots': true,
     });
   }
 
@@ -328,6 +440,46 @@ class SocketService {
     return emitAsync('room:rebuy', {'roomId': roomId, 'amount': amount});
   }
 
+  // ─── Tournament methods ─────────────────────────────────────────────
+
+  /// Fetch the list of upcoming/running tournaments
+  Future<Map<String, dynamic>> listTournaments() {
+    return emitAsync('tournament:list', {});
+  }
+
+  /// Fetch full state of a single tournament (also subscribes for updates)
+  Future<Map<String, dynamic>> getTournament(String tournamentId) {
+    return emitAsync('tournament:get', {'tournamentId': tournamentId});
+  }
+
+  /// Register for a tournament. Pass [fillBots] to top up to minPlayers for testing.
+  Future<Map<String, dynamic>> registerTournament(
+    String tournamentId, {
+    int? avatarIndex,
+    bool fillBots = false,
+  }) {
+    return emitAsync('tournament:register', {
+      'tournamentId': tournamentId,
+      'avatarIndex': avatarIndex ?? UserPreferences.avatarIndex,
+      if (fillBots) 'fillBots': true,
+    });
+  }
+
+  /// Unregister from a tournament (only valid before start)
+  Future<Map<String, dynamic>> unregisterTournament(String tournamentId) {
+    return emitAsync('tournament:unregister', {'tournamentId': tournamentId});
+  }
+
+  /// Subscribe to a tournament's state stream without affecting registration
+  void subscribeTournament(String tournamentId) {
+    emit('tournament:subscribe', {'tournamentId': tournamentId});
+  }
+
+  /// Stop receiving updates for a tournament
+  void unsubscribeTournament(String tournamentId) {
+    emit('tournament:unsubscribe', {'tournamentId': tournamentId});
+  }
+
   /// Dispose all resources
   void dispose() {
     disconnect();
@@ -338,6 +490,14 @@ class SocketService {
     _connectedController.close();
     _balanceController.close();
     _sngResultsController.close();
+    _tournamentStateController.close();
+    _tournamentListChangedController.close();
+    _tournamentSeatedController.close();
+    _tournamentMovedController.close();
+    _tournamentBlindUpController.close();
+    _tournamentEliminatedController.close();
+    _tournamentStartedController.close();
+    _tournamentFinishedController.close();
   }
 }
 

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'dart:async';
 import '../config/socket_config.dart';
-import '../models/game_player.dart';
 import '../models/game_room.dart';
 import '../services/game_service.dart';
 import '../services/user_preferences.dart';

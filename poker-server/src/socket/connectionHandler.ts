@@ -1,11 +1,12 @@
-import { Server, Socket } from 'socket.io';
-import { getSocketAuth } from '../auth/tokenVerifier';
-import { RoomManager } from '../rooms/RoomManager';
-import { handlePlayerLeave } from '../engine/GameEngine';
-import { getClientState, getPlayerCards } from '../rooms/Room';
-import { toClientGameState } from '../types';
-import { creditChips, getBalance } from '../services/ChipService';
-import { checkRateLimit, clearRateLimitData } from '../middleware/RateLimiter';
+import { Server, Socket } from "socket.io";
+import { getSocketAuth } from "../auth/tokenVerifier";
+import { RoomManager } from "../rooms/RoomManager";
+import { handlePlayerLeave } from "../engine/GameEngine";
+import { getClientState, getPlayerCards } from "../rooms/Room";
+import { creditChips, getBalance } from "../services/ChipService";
+import { handleCashGameEloSettlement } from "../services/EloService";
+import { isBot } from "../engine/BotAI";
+import { checkRateLimit, clearRateLimitData } from "../middleware/RateLimiter";
 
 /**
  * Handle socket connect/disconnect events.
@@ -14,55 +15,58 @@ export function setupConnectionHandler(
   io: Server,
   roomManager: RoomManager,
   clearTimerFn: (roomId: string) => void,
-  broadcastRoomFn: (roomId: string) => void,
+  broadcastRoomFn: (roomId: string) => Promise<void>,
 ): void {
-  io.on('connection', (socket: Socket) => {
+  io.on("connection", async (socket: Socket) => {
     const auth = getSocketAuth(socket);
     console.log(`[Connect] ${auth.displayName} (${auth.uid})`);
 
     // Check if player was in a room (reconnection)
-    const existingRoomId = roomManager.getPlayerRoom(auth.uid);
+    const existingRoomId = await roomManager.getPlayerRoom(auth.uid);
     if (existingRoomId) {
-      const room = roomManager.getRoom(existingRoomId);
-      if (room && room.players.some(p => p.uid === auth.uid)) {
-        // Rejoin the socket room
+      const room = await roomManager.getRoom(existingRoomId);
+      if (room && room.players.some((p) => p.uid === auth.uid)) {
         socket.join(existingRoomId);
-        // Send current state
-        socket.emit('game:state', getClientState(room));
-        socket.emit('game:your_cards', getPlayerCards(room, auth.uid));
-        console.log(`[Reconnect] ${auth.displayName} rejoined room ${existingRoomId}`);
+        socket.emit("game:state", getClientState(room));
+        socket.emit("game:your_cards", getPlayerCards(room, auth.uid));
+        console.log(
+          `[Reconnect] ${auth.displayName} rejoined room ${existingRoomId}`,
+        );
       }
     }
 
     // Balance request handler
-    socket.on('balance:get', async () => {
-      if (!checkRateLimit(socket.id, 'balance:get')) {
-        return; // Silently drop rate-limited balance requests
-      }
+    socket.on("balance:get", async () => {
+      if (!checkRateLimit(socket.id, "balance:get")) return;
 
       const balance = await getBalance(auth.uid);
-      // -1 means no real balance tracking (dev mode) — don't send to client
       if (balance >= 0) {
-        socket.emit('balance:update', { balance });
+        socket.emit("balance:update", { balance });
       }
     });
 
     // Handle disconnect
-    socket.on('disconnect', (reason) => {
+    socket.on("disconnect", (reason) => {
       console.log(`[Disconnect] ${auth.displayName} (${auth.uid}): ${reason}`);
       clearRateLimitData(socket.id);
 
-      // Don't auto-leave on transport close - they might reconnect
-      // Only leave if they explicitly left or timed out
-      if (reason === 'client namespace disconnect' || reason === 'server namespace disconnect') {
-        handleDisconnectLeave(socket, auth.uid, roomManager, clearTimerFn, broadcastRoomFn, io);
+      if (
+        reason === "client namespace disconnect" ||
+        reason === "server namespace disconnect"
+      ) {
+        handleDisconnectLeave(
+          socket,
+          auth.uid,
+          roomManager,
+          clearTimerFn,
+          broadcastRoomFn,
+          io,
+        );
       } else {
         // For transport closes, give them 15 seconds to reconnect
         setTimeout(() => {
-          // Check if they reconnected (another socket with same uid)
-          const sockets = io.sockets.sockets;
           let reconnected = false;
-          for (const [, s] of sockets) {
+          for (const [, s] of io.sockets.sockets) {
             const sAuth = (s.data as any).auth;
             if (sAuth && sAuth.uid === auth.uid && s.id !== socket.id) {
               reconnected = true;
@@ -71,7 +75,14 @@ export function setupConnectionHandler(
           }
 
           if (!reconnected) {
-            handleDisconnectLeave(socket, auth.uid, roomManager, clearTimerFn, broadcastRoomFn, io);
+            handleDisconnectLeave(
+              socket,
+              auth.uid,
+              roomManager,
+              clearTimerFn,
+              broadcastRoomFn,
+              io,
+            );
           }
         }, 15_000);
       }
@@ -84,31 +95,73 @@ async function handleDisconnectLeave(
   uid: string,
   roomManager: RoomManager,
   clearTimerFn: (roomId: string) => void,
-  broadcastRoomFn: (roomId: string) => void,
+  broadcastRoomFn: (roomId: string) => Promise<void>,
   io: Server,
 ): Promise<void> {
-  const roomId = roomManager.getPlayerRoom(uid);
+  const roomId = await roomManager.getPlayerRoom(uid);
   if (!roomId) return;
 
-  const room = roomManager.getRoom(roomId);
+  const room = await roomManager.getRoom(roomId);
   if (!room) return;
 
-  // Capture player's current chip count BEFORE leave (which may zero them)
-  const leavingPlayer = room.players.find(p => p.uid === uid);
-  const isSitAndGo = room.gameType === 'sitandgo';
-  const finalChips = isSitAndGo ? 0 : (leavingPlayer?.chips ?? 0);
+  const leavingPlayer = room.players.find((p) => p.uid === uid);
+  const isSitAndGo = room.gameType === "sitandgo";
+  const isTournament = !!room.tournamentId;
+  // Tournament chips never refund — payouts happen at tournament end
+  const finalChips =
+    isSitAndGo || isTournament ? 0 : (leavingPlayer?.chips ?? 0);
 
   const updated = handlePlayerLeave(room, uid);
-  roomManager.removePlayerRoom(uid);
+  await roomManager.removePlayerRoom(uid);
 
   if (updated.players.length === 0) {
     clearTimerFn(roomId);
-    roomManager.deleteRoom(roomId);
+    await roomManager.deleteRoom(roomId);
   } else {
-    roomManager.setRoom(updated);
-    broadcastRoomFn(roomId);
+    await roomManager.setRoom(updated);
+    await broadcastRoomFn(roomId);
   }
 
-  // Credit chips back to Firestore
   await creditChips(uid, finalChips);
+
+  // Cash game ELO settlement on disconnect
+  if (room.gameType === "cash" && leavingPlayer && updated.players.length > 0) {
+    const buyIn = room.buyIns?.[uid] ?? 0;
+    const humanOpponents = updated.players.filter((p) => !isBot(p.uid));
+    if (humanOpponents.length > 0) {
+      handleCashGameEloSettlement(
+        {
+          uid,
+          displayName: leavingPlayer.displayName,
+          chips: finalChips,
+          buyIn,
+        },
+        humanOpponents.map((p) => ({
+          uid: p.uid,
+          displayName: p.displayName,
+          chips: p.chips,
+          buyIn: room.buyIns?.[p.uid] ?? 0,
+        })),
+        roomId,
+      )
+        .then((results) => {
+          if (!results) return;
+          for (const r of results) {
+            if (r.uid === uid || r.eloDelta === 0) continue;
+            for (const [, s] of io.sockets.sockets) {
+              if ((s.data as any)?.auth?.uid === r.uid) {
+                s.emit("cash:elo_update", {
+                  eloDelta: r.eloDelta,
+                  newElo: r.newElo,
+                });
+                break;
+              }
+            }
+          }
+        })
+        .catch((e) =>
+          console.error("[CashELO] Disconnect settlement error:", e),
+        );
+    }
+  }
 }

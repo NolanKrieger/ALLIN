@@ -42,14 +42,15 @@ class AuthService {
   // Domain for auto-generated emails from usernames
   static const String _emailDomain = 'allin.app';
 
-  /// Check if running on desktop platform
+  /// Check if running on desktop platform (not web)
   static bool get _isDesktop =>
-      defaultTargetPlatform == TargetPlatform.windows ||
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.windows ||
       defaultTargetPlatform == TargetPlatform.linux ||
-      defaultTargetPlatform == TargetPlatform.macOS;
+      defaultTargetPlatform == TargetPlatform.macOS);
 
-  /// Check if running on Windows (Firebase SDK disabled)
-  static bool get _isWindows => defaultTargetPlatform == TargetPlatform.windows;
+  /// Check if running as native Windows app (not web-on-Windows)
+  static bool get _isWindows => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
   /// Get current user (returns null on Windows since Firebase SDK is disabled)
   User? get currentUser => _isWindows ? null : _authInstance.currentUser;
@@ -100,10 +101,11 @@ class AuthService {
         displayName: data['displayName'],
       );
 
-      // Cache locally
+      // Cache locally (include password for auto-login on next launch)
       await UserPreferences.setUsername(username);
       await UserPreferences.setCachedUid(result.uid);
       await UserPreferences.setRefreshToken(result.refreshToken);
+      await UserPreferences.setCachedPassword(password);
 
       return result;
     } else {
@@ -133,10 +135,11 @@ class AuthService {
         displayName: data['displayName'],
       );
 
-      // Cache locally
+      // Cache locally (include password for auto-login on next launch)
       await UserPreferences.setUsername(result.displayName);
       await UserPreferences.setCachedUid(result.uid);
       await UserPreferences.setRefreshToken(result.refreshToken);
+      await UserPreferences.setCachedPassword(password);
 
       return result;
     } else {
@@ -201,13 +204,22 @@ class AuthService {
     final email = _usernameToEmail(username);
 
     // Check if username is already taken in Firestore
-    final existing = await _firestoreInstance
-        .collection('users')
-        .where('usernameLower', isEqualTo: username.toLowerCase().trim())
-        .get();
+    // Wrapped in try-catch: if Firestore query fails (e.g. security rules
+    // block unauthenticated reads), skip the check and let Firebase Auth's
+    // email uniqueness constraint handle duplicates instead.
+    try {
+      final existing = await _firestoreInstance
+          .collection('users')
+          .where('usernameLower', isEqualTo: username.toLowerCase().trim())
+          .get();
 
-    if (existing.docs.isNotEmpty) {
-      throw Exception('Username already taken');
+      if (existing.docs.isNotEmpty) {
+        throw Exception('Username already taken');
+      }
+    } catch (e) {
+      // Re-throw "already taken" so the UI can show the right message
+      if (e.toString().contains('already taken')) rethrow;
+      debugPrint('Firestore username check failed (proceeding anyway): $e');
     }
 
     // Create Firebase auth account
@@ -282,15 +294,13 @@ class AuthService {
   /// Try to auto-login with cached credentials
   /// Returns true if login successful, false otherwise
   Future<bool> tryAutoLogin() async {
-    final cachedUsername = UserPreferences.username;
+    if (!UserPreferences.hasSetUsername) return false;
     final cachedPassword = await UserPreferences.getCachedPassword();
-
-    if (cachedUsername.isEmpty || cachedPassword == null || cachedPassword.isEmpty) {
-      return false;
-    }
+    if (cachedPassword == null || cachedPassword.isEmpty) return false;
 
     try {
-      await signInWithUsername(username: cachedUsername, password: cachedPassword);
+      final username = UserPreferences.username;
+      await signInWithUsername(username: username, password: cachedPassword);
       return true;
     } catch (e) {
       // Auto-login failed - credentials may be invalid

@@ -38,6 +38,7 @@ class ProfileTabState extends State<ProfileTab> {
   final FriendsService _friendsService = FriendsService();
   StreamSubscription? _friendsSub;
   StreamSubscription? _authSub;
+  StreamSubscription? _statsSub;
   String _displayUsername = '';
   String _selectedAvatar = '👤';
 
@@ -49,6 +50,11 @@ class ProfileTabState extends State<ProfileTab> {
     _loadFriends();
     _friendsSub = _friendsService.friendsStream.listen((friends) {
       if (mounted) setState(() {}); // Rebuild on friends update
+    });
+
+    // Rebuild when any tracked stat changes (level, XP, ELO, games, etc.)
+    _statsSub = UserPreferences.statsChanged.listen((_) {
+      if (mounted) setState(() {});
     });
 
     // On Windows, avoid auth state listeners due to Firebase threading bugs
@@ -87,6 +93,7 @@ class ProfileTabState extends State<ProfileTab> {
   void dispose() {
     _friendsSub?.cancel();
     _authSub?.cancel();
+    _statsSub?.cancel();
     super.dispose();
   }
 
@@ -404,30 +411,59 @@ class ProfileTabState extends State<ProfileTab> {
                     ),
                   ),
                   const SizedBox(height: 8),
+                  // --- Player Level Badge ---
                   Builder(builder: (context) {
-                    final rank = EloRank.fromElo(UserPreferences.eloRating);
-                    return Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: rank.color.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: rank.color.withValues(alpha: 0.3)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.military_tech, color: rank.color, size: 16),
-                          const SizedBox(width: 6),
-                          Text(
-                            '${rank.display}  •  ${UserPreferences.eloRating} ELO',
-                            style: TextStyle(
-                              color: rank.color,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
+                    final level = UserPreferences.playerLevel;
+                    final currentXp = UserPreferences.playerXp;
+                    final xpNeeded = UserPreferences.xpForLevel(level);
+                    final progress = xpNeeded > 0 ? (currentXp / xpNeeded).clamp(0.0, 1.0) : 0.0;
+                    return Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF22C55E).withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: const Color(0xFF22C55E).withValues(alpha: 0.3)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.arrow_circle_up, color: Color(0xFF22C55E), size: 16),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Level $level',
+                                style: const TextStyle(
+                                  color: Color(0xFF22C55E),
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        SizedBox(
+                          width: 120,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: progress,
+                              minHeight: 4,
+                              backgroundColor: Colors.white.withValues(alpha: 0.08),
+                              valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF22C55E)),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '$currentXp / $xpNeeded XP',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.4),
+                            fontSize: 10,
+                          ),
+                        ),
+                      ],
                     );
                   }),
                 ],
@@ -463,7 +499,7 @@ class ProfileTabState extends State<ProfileTab> {
                               color: rank.color.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(10),
                             ),
-                            child: Center(child: Icon(Icons.emoji_events, color: rank.color, size: 20)),
+                            child: Center(child: Icon(EloRank.iconFor(rank.name), color: rank.color, size: 20)),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -486,23 +522,13 @@ class ProfileTabState extends State<ProfileTab> {
                               ],
                             ),
                           ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                rank.display,
-                                style: TextStyle(
-                                  color: rank.color,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '$elo ELO',
-                                style: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 11),
-                              ),
-                            ],
+                          Text(
+                            'ELO: $elo',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.6),
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ],
                       ),
@@ -660,7 +686,7 @@ class ProfileTabState extends State<ProfileTab> {
                                     ),
                                   ),
                                   Text(
-                                    '0 / 20',
+                                    '${AchievementCard.unlockedCount} / ${AchievementCard.totalCount}',
                                     style: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 10),
                                   ),
                                 ],
@@ -1138,92 +1164,7 @@ class ProfileTabState extends State<ProfileTab> {
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.85),
-      builder: (context) => Dialog(
-        backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 420, maxHeight: 650),
-          decoration: BoxDecoration(
-            color: const Color(0xFF141414),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-          ),
-          child: Column(
-            children: [
-              // Header
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: Colors.white.withValues(alpha: 0.06))),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFB800).withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Center(child: Icon(Icons.emoji_events_rounded, color: Color(0xFFFFB800), size: 22)),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Achievements',
-                            style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
-                          ),
-                          const SizedBox(height: 4),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(2),
-                                  child: LinearProgressIndicator(
-                                    value: 0.0,
-                                    backgroundColor: Colors.white.withValues(alpha: 0.08),
-                                    valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFFFB800)),
-                                    minHeight: 3,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text('0 / 20',
-                                  style: TextStyle(color: Colors.white.withValues(alpha: 0.5), fontSize: 11)),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    GestureDetector(
-                      onTap: () => Navigator.pop(context),
-                      child: Icon(Icons.close_rounded, color: Colors.white.withValues(alpha: 0.5), size: 24),
-                    ),
-                  ],
-                ),
-              ),
-              // Grid
-              Expanded(
-                child: GridView.builder(
-                  padding: const EdgeInsets.all(14),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    mainAxisSpacing: 10,
-                    crossAxisSpacing: 10,
-                    childAspectRatio: 0.75,
-                  ),
-                  itemCount: 20,
-                  itemBuilder: (context, index) => AchievementCard.fromIndex(index),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      builder: (context) => const AchievementsDialog(),
     );
   }
 

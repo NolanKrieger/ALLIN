@@ -1,8 +1,9 @@
-// --- ELO Rating Service for Sit-and-Go Tournaments ---
+// --- ELO Rating Service for Sit-and-Go, Ranked, & Cash Games ---
 
 import admin from 'firebase-admin';
 import { env } from '../environment';
 import { RoomState } from '../types';
+import { getBracket, getChipBonuses } from './RankedBrackets';
 
 const isDevMode = () => env.nodeEnv === 'development';
 const isBot = (uid: string) => uid.startsWith('bot_');
@@ -15,8 +16,9 @@ const ELO_FLOOR = 100;
 const K_FACTOR_NEW = 32;    // < 30 SNG games played
 const K_FACTOR_ESTABLISHED = 24;
 const NEW_PLAYER_THRESHOLD = 30;
+const CASH_K_FACTOR_MULTIPLIER = 0.25; // Cash games use 25% of normal K-factor
 
-/** Placement result for a single player in a SNG */
+/** Placement result for a single player in a SNG or Ranked game */
 export interface SngPlacement {
   uid: string;
   displayName: string;
@@ -26,6 +28,7 @@ export interface SngPlacement {
   newElo: number;
   eloDelta: number;
   sngGamesPlayed: number;
+  chipBonus?: number;  // Bracket chip bonus (ranked mode only)
 }
 
 /**
@@ -283,13 +286,171 @@ export async function handleSngCompletion(
     };
   });
 
+  // Compute bracket-based chip bonuses for top 3 finishers
+  for (const p of placements) {
+    const bracket = getBracket(p.oldElo);
+    const bonuses = getChipBonuses(bracket, placements.length);
+    p.chipBonus = bonuses[p.place - 1] ?? 0;
+  }
+
   // Update Firestore (ELO + game counts)
   await updateEloInFirestore(placements);
 
   // Audit log
   recordSngResult({ roomId: room.id, placements });
 
-  console.log(`[EloService] SNG complete for room ${room.id}: ${placements.map(p => `${p.displayName}(#${p.place}, ${p.eloDelta > 0 ? '+' : ''}${p.eloDelta})`).join(', ')}`);
+  console.log(`[EloService] ${room.gameType} complete for room ${room.id}: ${placements.map(p => `${p.displayName}(#${p.place}, ${p.eloDelta > 0 ? '+' : ''}${p.eloDelta}${p.chipBonus ? ` +${p.chipBonus}chips` : ''})`).join(', ')}`);
 
   return { placements };
+}
+
+// --- Cash Game ELO Settlement ---
+
+interface CashPlayer {
+  uid: string;
+  displayName: string;
+  chips: number;
+  buyIn: number;
+}
+
+export interface CashEloResult {
+  uid: string;
+  displayName: string;
+  oldElo: number;
+  newElo: number;
+  eloDelta: number;
+}
+
+/**
+ * Handle ELO settlement when a player leaves a cash game.
+ * Ranks all players by profit (chips - buyIn), runs pairwise ELO
+ * with reduced K-factor, and applies both sides (zero-sum).
+ */
+export async function handleCashGameEloSettlement(
+  leavingPlayer: CashPlayer,
+  opponents: CashPlayer[],
+  roomId: string,
+): Promise<CashEloResult[] | null> {
+  // Filter out bots — no ELO interaction with bots
+  const humanOpponents = opponents.filter(p => !isBot(p.uid));
+  if (humanOpponents.length === 0) return null;
+  if (isBot(leavingPlayer.uid)) return null;
+
+  // Collect all players and rank by profit
+  const allPlayers = [leavingPlayer, ...humanOpponents];
+  const allUids = allPlayers.map(p => p.uid);
+
+  const ratings = await fetchRatings(allUids);
+
+  // Sort by profit descending to determine placement order
+  const ranked = [...allPlayers]
+    .map(p => ({ ...p, profit: p.chips - p.buyIn }))
+    .sort((a, b) => b.profit - a.profit);
+
+  // Build placement array (same format as SNG: index = placement rank)
+  const placements = ranked.map(p => ({ uid: p.uid, chips: p.chips }));
+
+  // Calculate ELO using pairwise comparison with reduced K-factor
+  const results = new Map<string, { oldElo: number; newElo: number; delta: number }>();
+  const n = placements.length;
+
+  for (let i = 0; i < n; i++) {
+    const playerUid = placements[i].uid;
+    const playerData = ratings.get(playerUid) ?? { elo: DEFAULT_ELO, gamesPlayed: 0 };
+    const playerElo = playerData.elo;
+    const baseK = playerData.gamesPlayed < NEW_PLAYER_THRESHOLD ? K_FACTOR_NEW : K_FACTOR_ESTABLISHED;
+    const kFactor = baseK * CASH_K_FACTOR_MULTIPLIER;
+
+    let totalDelta = 0;
+
+    for (let j = 0; j < n; j++) {
+      if (i === j) continue;
+
+      const opponentElo = (ratings.get(placements[j].uid) ?? { elo: DEFAULT_ELO }).elo;
+
+      // Score based on profit ranking
+      let actualScore: number;
+      if (i < j) actualScore = 1.0;
+      else if (i > j) actualScore = 0.0;
+      else actualScore = 0.5;
+
+      const expected = expectedScore(playerElo, opponentElo);
+      totalDelta += kFactor * (actualScore - expected);
+    }
+
+    const delta = Math.round(totalDelta / (n - 1));
+    const newElo = Math.max(ELO_FLOOR, playerElo + delta);
+
+    results.set(playerUid, {
+      oldElo: playerElo,
+      newElo,
+      delta: newElo - playerElo,
+    });
+  }
+
+  // Update all players' ELO in Firestore
+  if (!isDevMode()) {
+    try {
+      const db = admin.firestore();
+      const batch = db.batch();
+
+      for (const [uid, change] of results) {
+        if (isBot(uid)) continue;
+        const userRef = db.collection('users').doc(uid);
+        batch.update(userRef, { eloRating: change.newElo });
+      }
+
+      await batch.commit();
+      console.log(`[CashELO] Updated ELO for ${results.size} players in room ${roomId}`);
+    } catch (e) {
+      console.error('[CashELO] Firestore update failed:', e);
+    }
+  }
+
+  // Build result array
+  const eloResults: CashEloResult[] = allPlayers.map(p => {
+    const change = results.get(p.uid) ?? { oldElo: DEFAULT_ELO, newElo: DEFAULT_ELO, delta: 0 };
+    return {
+      uid: p.uid,
+      displayName: p.displayName,
+      oldElo: change.oldElo,
+      newElo: change.newElo,
+      eloDelta: change.delta,
+    };
+  });
+
+  // Audit log
+  recordCashEloResult({ roomId, results: eloResults });
+
+  const leaverResult = eloResults.find(r => r.uid === leavingPlayer.uid);
+  console.log(`[CashELO] ${leavingPlayer.displayName} left room ${roomId}: ${leaverResult ? `${leaverResult.eloDelta > 0 ? '+' : ''}${leaverResult.eloDelta} ELO` : 'no change'}`);
+
+  return eloResults;
+}
+
+/** Record cash game ELO result to audit log (fire-and-forget) */
+function recordCashEloResult(data: {
+  roomId: string;
+  results: CashEloResult[];
+}): void {
+  if (isDevMode()) return;
+
+  admin
+    .firestore()
+    .collection('cash_elo_history')
+    .add({
+      roomId: data.roomId,
+      results: data.results.map(r => ({
+        uid: r.uid,
+        displayName: r.displayName,
+        oldElo: r.oldElo,
+        newElo: r.newElo,
+        eloDelta: r.eloDelta,
+      })),
+      timestamp: Date.now(),
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    })
+    .catch(e => {
+      console.error('[CashELO] recordCashEloResult failed:', e);
+    });
 }

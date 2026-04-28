@@ -1,7 +1,12 @@
 import {
-  RoomState, RoomStatus, GamePhase, GamePlayer,
-  ClientGameState, toClientGameState, PlayingCard,
-} from '../types';
+  RoomState,
+  RoomStatus,
+  GamePhase,
+  GamePlayer,
+  ClientGameState,
+  toClientGameState,
+  PlayingCard,
+} from "../types";
 
 /** Create a fresh room state */
 export function createRoom(opts: {
@@ -10,20 +15,23 @@ export function createRoom(opts: {
   hostName: string;
   hostAvatarIndex?: number;
   bigBlind?: number;
+  smallBlind?: number;
   startingChips?: number;
   maxPlayers?: number;
   gameType?: string;
   isPrivate?: boolean;
   turnTimeLimit?: number;
+  tournamentId?: string;
+  initialPlayers?: GamePlayer[];
 }): RoomState {
   const bigBlind = opts.bigBlind ?? 100;
-  return {
-    id: opts.id,
-    hostId: opts.hostId,
-    players: [{
+  const smallBlind = opts.smallBlind ?? Math.floor(bigBlind / 2);
+  const startingChips = opts.startingChips ?? 1000;
+  const players: GamePlayer[] = opts.initialPlayers ?? [
+    {
       uid: opts.hostId,
       displayName: opts.hostName,
-      chips: opts.startingChips ?? 1000,
+      chips: startingChips,
       cards: [],
       hasFolded: false,
       currentBet: 0,
@@ -32,10 +40,17 @@ export function createRoom(opts: {
       hasActed: false,
       lastAction: null,
       avatarIndex: opts.hostAvatarIndex ?? 0,
-    }],
+    },
+  ];
+  const buyIns: Record<string, number> = {};
+  for (const p of players) buyIns[p.uid] = p.chips;
+  return {
+    id: opts.id,
+    hostId: opts.hostId,
+    players,
     maxPlayers: opts.maxPlayers ?? 6,
     bigBlind,
-    smallBlind: Math.floor(bigBlind / 2),
+    smallBlind,
     status: RoomStatus.Waiting,
     phase: GamePhase.WaitingForPlayers,
     pot: 0,
@@ -48,16 +63,17 @@ export function createRoom(opts: {
     winnerId: null,
     winnerIds: [],
     winningHandName: null,
-    gameType: opts.gameType ?? 'cash',
+    gameType: opts.gameType ?? "cash",
     lastRaiseAmount: 0,
     isPrivate: opts.isPrivate ?? false,
     bbHasOption: true,
     turnStartTime: null,
     turnTimeLimit: opts.turnTimeLimit ?? 10,
     isAllInRunout: false,
-    defaultChips: opts.startingChips ?? 1000,
-    buyIns: { [opts.hostId]: opts.startingChips ?? 1000 },
+    defaultChips: startingChips,
+    buyIns,
     eliminatedPlayers: [],
+    tournamentId: opts.tournamentId,
   };
 }
 
@@ -68,13 +84,15 @@ export function getClientState(room: RoomState): ClientGameState {
 
 /** Get a player's private cards */
 export function getPlayerCards(room: RoomState, uid: string): PlayingCard[] {
-  const player = room.players.find(p => p.uid === uid);
+  const player = room.players.find((p) => p.uid === uid);
   return player?.cards ?? [];
 }
 
 /** Get all players' cards (for showdown) */
-export function getShowdownCards(room: RoomState): Array<{ uid: string; cards: PlayingCard[] }> {
+export function getShowdownCards(
+  room: RoomState,
+): Array<{ uid: string; cards: PlayingCard[] }> {
   return room.players
-    .filter(p => !p.hasFolded && p.cards.length > 0)
-    .map(p => ({ uid: p.uid, cards: p.cards }));
+    .filter((p) => !p.hasFolded && p.cards.length > 0)
+    .map((p) => ({ uid: p.uid, cards: p.cards }));
 }

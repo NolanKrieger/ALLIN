@@ -79,6 +79,7 @@ class GemWheelDialogState extends State<GemWheelDialog> with SingleTickerProvide
 
     _controller.forward().then((_) async {
       final wonChips = _prizes[prizeIndex];
+      await UserPreferences.recordWheelSpin();
 
       // Use UserService as single source of truth (updates Firestore + local cache)
       try {

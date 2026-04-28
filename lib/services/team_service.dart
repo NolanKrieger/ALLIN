@@ -17,7 +17,7 @@ class TeamService {
   static const int createTeamCost = 1000000;
   static const int joinTeamCost = 1000;
 
-  static bool get _isWindows => defaultTargetPlatform == TargetPlatform.windows;
+  static bool get _isWindows => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
   // --- Lazy Firebase initialization (non-Windows only) ---
   FirebaseFirestore? _firestore;

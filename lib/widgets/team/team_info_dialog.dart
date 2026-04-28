@@ -126,6 +126,11 @@ class TeamInfoDialog extends StatelessWidget {
   }
 
   Widget _buildTeamInfoCard() {
+    final avgWinnings = team.memberCount > 0
+        ? team.totalWinnings ~/ team.memberCount
+        : 0;
+    final founded = _formatFounded(team.createdAt);
+
     return Container(
       margin: const EdgeInsets.all(16),
       padding: const EdgeInsets.all(16),
@@ -136,10 +141,8 @@ class TeamInfoDialog extends StatelessWidget {
       ),
       child: Column(
         children: [
-          // Emblem and name row
           Row(
             children: [
-              // Team emblem
               Container(
                 width: 56,
                 height: 56,
@@ -149,11 +152,16 @@ class TeamInfoDialog extends StatelessWidget {
                   border: Border.all(color: teamColor.withValues(alpha: 0.3)),
                 ),
                 child: Center(
-                  child: Text(team.emblem, style: const TextStyle(fontSize: 28)),
+                  child: Text(
+                    team.emblem,
+                    style: TextStyle(
+                      fontSize: 28,
+                      color: TeamEmblem.getEmblemColor(team.emblemIndex),
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 14),
-              // Team name and description
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -174,16 +182,16 @@ class TeamInfoDialog extends StatelessWidget {
                           color: Colors.white.withValues(alpha: 0.5),
                           fontSize: 12,
                         ),
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ],
                 ),
               ),
-              // Total winnings badge
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
                   color: const Color(0xFFD4AF37).withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(8),
@@ -207,7 +215,6 @@ class TeamInfoDialog extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          // Stats row
           Container(
             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
             decoration: BoxDecoration(
@@ -217,17 +224,39 @@ class TeamInfoDialog extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                _buildStatItem('Members', '${team.memberCount}/${team.maxMembers}'),
-                Container(width: 1, height: 28, color: Colors.white.withValues(alpha: 0.08)),
+                _buildStatItem(
+                    'Members', '${team.memberCount}/${team.maxMembers}'),
+                Container(
+                    width: 1,
+                    height: 28,
+                    color: Colors.white.withValues(alpha: 0.08)),
                 _buildStatItem('Type', team.isOpen ? 'Open' : 'Invite Only'),
-                Container(width: 1, height: 28, color: Colors.white.withValues(alpha: 0.08)),
-                _buildStatItem('Rank', '#-'),
+                Container(
+                    width: 1,
+                    height: 28,
+                    color: Colors.white.withValues(alpha: 0.08)),
+                _buildStatItem('Avg', _formatNumber(avgWinnings)),
+                Container(
+                    width: 1,
+                    height: 28,
+                    color: Colors.white.withValues(alpha: 0.08)),
+                _buildStatItem('Founded', founded),
               ],
             ),
           ),
         ],
       ),
     );
+  }
+
+  String _formatFounded(DateTime createdAt) {
+    if (createdAt.millisecondsSinceEpoch <= 0) return '—';
+    final days = DateTime.now().difference(createdAt).inDays;
+    if (days <= 0) return 'Today';
+    if (days < 7) return '${days}d';
+    if (days < 30) return '${(days / 7).floor()}w';
+    if (days < 365) return '${(days / 30).floor()}mo';
+    return '${(days / 365).floor()}y';
   }
 
   Widget _buildStatItem(String label, String value) {
@@ -342,6 +371,18 @@ class TeamInfoDialog extends StatelessWidget {
   }
 
   Widget _buildMembersList() {
+    final sortedByWinnings = List.of(team.members)
+      ..sort((a, b) => b.totalWinnings.compareTo(a.totalWinnings));
+    final topContributorUid = sortedByWinnings.isNotEmpty &&
+            sortedByWinnings.first.totalWinnings > 0
+        ? sortedByWinnings.first.uid
+        : null;
+    final winningsRanks = <String, int>{};
+    for (var i = 0; i < sortedByWinnings.length; i++) {
+      final m = sortedByWinnings[i];
+      if (m.totalWinnings > 0) winningsRanks[m.uid] = i + 1;
+    }
+
     return ListView.builder(
       shrinkWrap: true,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -350,6 +391,8 @@ class TeamInfoDialog extends StatelessWidget {
         final member = team.sortedMembers[index];
         final isMe = member.uid == currentUserId;
         final canKick = isCaptain && !isMe;
+        final isTopContributor = member.uid == topContributorUid;
+        final winningsRank = winningsRanks[member.uid];
 
         return GestureDetector(
           onTap: () => onMemberTap(member),
@@ -358,37 +401,22 @@ class TeamInfoDialog extends StatelessWidget {
             margin: const EdgeInsets.only(bottom: 6),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: isMe ? teamColor.withValues(alpha: 0.08) : Colors.white.withValues(alpha: 0.03),
+              color: isMe
+                  ? teamColor.withValues(alpha: 0.08)
+                  : Colors.white.withValues(alpha: 0.03),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: isMe ? teamColor.withValues(alpha: 0.25) : Colors.white.withValues(alpha: 0.05),
+                color: isTopContributor
+                    ? const Color(0xFFD4AF37).withValues(alpha: 0.4)
+                    : isMe
+                        ? teamColor.withValues(alpha: 0.25)
+                        : Colors.white.withValues(alpha: 0.05),
               ),
             ),
             child: Row(
               children: [
-                // Rank number
-                Container(
-                  width: 28,
-                  height: 28,
-                  decoration: BoxDecoration(
-                    color: index < 3
-                        ? const Color(0xFFD4AF37).withValues(alpha: 0.15)
-                        : Colors.white.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Center(
-                    child: Text(
-                      '${index + 1}',
-                      style: TextStyle(
-                        color: index < 3 ? const Color(0xFFD4AF37) : Colors.white.withValues(alpha: 0.4),
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
+                _buildRankBadge(winningsRank),
                 const SizedBox(width: 12),
-                // Name and role
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -408,7 +436,29 @@ class TeamInfoDialog extends StatelessWidget {
                           ),
                           if (member.rankIcon.isNotEmpty) ...[
                             const SizedBox(width: 5),
-                            Text(member.rankIcon, style: const TextStyle(fontSize: 12)),
+                            Text(member.rankIcon,
+                                style: const TextStyle(fontSize: 12)),
+                          ],
+                          if (isTopContributor) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFD4AF37)
+                                    .withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: const Text(
+                                'TOP',
+                                style: TextStyle(
+                                  color: Color(0xFFD4AF37),
+                                  fontSize: 8,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 1,
+                                ),
+                              ),
+                            ),
                           ],
                         ],
                       ),
@@ -427,13 +477,14 @@ class TeamInfoDialog extends StatelessWidget {
                     ],
                   ),
                 ),
-                // Winnings with trophy
                 Row(
                   children: [
                     Text(
                       _formatNumber(member.totalWinnings),
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: member.totalWinnings > 0
+                            ? Colors.white
+                            : Colors.white.withValues(alpha: 0.3),
                         fontSize: 14,
                         fontWeight: FontWeight.bold,
                       ),
@@ -447,6 +498,73 @@ class TeamInfoDialog extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildRankBadge(int? winningsRank) {
+    if (winningsRank == null) {
+      return Container(
+        width: 28,
+        height: 28,
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.03),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Center(
+          child: Text(
+            '—',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.25),
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+      );
+    }
+
+    Color bg;
+    Color fg;
+    String label;
+    switch (winningsRank) {
+      case 1:
+        bg = const Color(0xFFD4AF37).withValues(alpha: 0.2);
+        fg = const Color(0xFFD4AF37);
+        label = '1';
+        break;
+      case 2:
+        bg = const Color(0xFFC0C0C0).withValues(alpha: 0.18);
+        fg = const Color(0xFFE2E2E2);
+        label = '2';
+        break;
+      case 3:
+        bg = const Color(0xFFCD7F32).withValues(alpha: 0.2);
+        fg = const Color(0xFFCD7F32);
+        label = '3';
+        break;
+      default:
+        bg = Colors.white.withValues(alpha: 0.05);
+        fg = Colors.white.withValues(alpha: 0.4);
+        label = '$winningsRank';
+    }
+
+    return Container(
+      width: 28,
+      height: 28,
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Center(
+        child: Text(
+          label,
+          style: TextStyle(
+            color: fg,
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
     );
   }
 }

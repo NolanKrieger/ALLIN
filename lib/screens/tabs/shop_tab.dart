@@ -6,8 +6,12 @@ import '../../widgets/shop/cosmetic_widgets.dart';
 import '../../widgets/shop/chest_widgets.dart';
 import '../../services/user_preferences.dart';
 import '../../services/currency_service.dart';
+import '../../services/iap_service.dart';
+import '../../services/purchase_service.dart';
+import 'dart:async';
 import '../../widgets/shop/daily_spin_dialog.dart';
 import '../../widgets/shop/gem_wheel_dialog.dart';
+import '../../widgets/shop/free_chips_dialog.dart';
 import '../../widgets/profile/lucky_hand_dialog.dart';
 
 class ShopTab extends StatefulWidget {
@@ -21,6 +25,7 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
   late TabController _tabController;
   // ignore: unused_field
   int _selectedCategory = 0;
+  StreamSubscription<PurchaseResult>? _purchaseSub;
 
   final List<Map<String, dynamic>> _categories = [
     {'icon': '✨', 'name': 'Featured'},
@@ -50,12 +55,61 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
         setState(() => _selectedCategory = _tabController.index);
       }
     });
+    _purchaseSub = PurchaseService.instance.results.listen(_onPurchaseResult);
   }
 
   @override
   void dispose() {
+    _purchaseSub?.cancel();
     _tabController.dispose();
     super.dispose();
+  }
+
+  void _onPurchaseResult(PurchaseResult r) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    switch (r.outcome) {
+      case PurchaseOutcome.success:
+        final parts = <String>[];
+        if (r.chipsDelta != null && r.chipsDelta! > 0) {
+          parts.add('+${CurrencyService.formatChips(r.chipsDelta!)} chips');
+        }
+        if (r.gemsDelta != null && r.gemsDelta! > 0) {
+          parts.add('+${r.gemsDelta} gems');
+        }
+        messenger.showSnackBar(SnackBar(
+          content: Text('Purchase complete. ${parts.join(', ')}'),
+          backgroundColor: const Color(0xFF22C55E),
+        ));
+        refreshBalance();
+        break;
+      case PurchaseOutcome.pending:
+        messenger.showSnackBar(const SnackBar(
+          content: Text('Processing…'),
+          duration: Duration(seconds: 2),
+        ));
+        break;
+      case PurchaseOutcome.cancelled:
+        // Silent — user chose to cancel
+        break;
+      case PurchaseOutcome.unavailable:
+        messenger.showSnackBar(SnackBar(
+          content: Text(r.error ?? 'Store not available on this platform'),
+          backgroundColor: Colors.orange.shade700,
+        ));
+        break;
+      case PurchaseOutcome.error:
+        messenger.showSnackBar(SnackBar(
+          content: Text('Purchase failed: ${r.error ?? "Unknown error"}'),
+          backgroundColor: Colors.red.shade700,
+        ));
+        break;
+    }
+  }
+
+  void _buy(String productId) {
+    PurchaseService.instance.buy(productId);
   }
 
   @override
@@ -63,27 +117,33 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
     return SafeArea(
       child: Column(
         children: [
-          // Minimal Header
+          // Header
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 const Text(
                   'Shop',
-                  style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w500),
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 32,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.5,
+                  ),
                 ),
                 Row(
                   children: [
                     BalanceChip(
                         emoji: '🪙',
                         amount: CurrencyService.formatChips(UserPreferences.chips),
-                        color: Colors.white.withValues(alpha: 0.6)),
+                        color: Colors.white.withValues(alpha: 0.7)),
                     const SizedBox(width: 8),
                     BalanceChip(
                         emoji: '💎',
                         amount: UserPreferences.gems.toString(),
-                        color: Colors.white.withValues(alpha: 0.6)),
+                        color: Colors.white.withValues(alpha: 0.7)),
                   ],
                 ),
               ],
@@ -91,7 +151,7 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
           ),
           const SizedBox(height: 20),
 
-          // Minimal Category Tabs
+          // Category Tabs
           Container(
             height: 40,
             margin: const EdgeInsets.symmetric(horizontal: 20),
@@ -101,14 +161,14 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
               tabAlignment: TabAlignment.start,
               indicator: BoxDecoration(
                 color: Colors.white.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
               ),
               indicatorSize: TabBarIndicatorSize.tab,
               indicatorPadding: const EdgeInsets.all(2),
               dividerColor: Colors.transparent,
               labelColor: Colors.white,
               unselectedLabelColor: Colors.white.withValues(alpha: 0.4),
-              labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+              labelPadding: const EdgeInsets.symmetric(horizontal: 16),
               labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
               tabs: _categories.map((cat) => Tab(child: Text(cat['name']))).toList(),
             ),
@@ -133,6 +193,57 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Free Chips via rewarded ad
+          AnimatedTapButton(
+            onTap: () => _showFreeChipsDialog(context),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              margin: const EdgeInsets.only(bottom: 16),
+              decoration: BoxDecoration(
+                color: const Color(0xFF6366F1).withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.2)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF6366F1).withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.play_circle_fill_rounded, color: Color(0xFF6366F1), size: 24),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Free Chips',
+                          style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500),
+                        ),
+                        Text(
+                          'Watch a video · +${CurrencyService.formatChips(500)} chips',
+                          style: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(color: const Color(0xFF6366F1), borderRadius: BorderRadius.circular(8)),
+                    child: const Text(
+                      'Watch',
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w500, fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
           // Daily Bonus - Minimalist
           AnimatedTapButton(
             onTap: () => _showDailySpinDialog(context),
@@ -276,12 +387,12 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
 
           // Hot Deals section label
           Text(
-            'Deals',
+            'DEALS',
             style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.5),
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              letterSpacing: 1,
+              color: Colors.white.withValues(alpha: 0.4),
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 1.5,
             ),
           ),
           const SizedBox(height: 12),
@@ -300,9 +411,7 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
 
   Widget _buildStarterPackCard() {
     return AnimatedTapButton(
-      onTap: () {
-        // TODO: Handle starter pack purchase
-      },
+      onTap: () => _buy(IAPProducts.starterPack),
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
@@ -414,9 +523,7 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
 
   Widget _buildVIPBundleCard() {
     return AnimatedTapButton(
-      onTap: () {
-        // TODO: Handle VIP bundle purchase
-      },
+      onTap: () => _buy(IAPProducts.proPack),
       child: Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(
@@ -569,15 +676,15 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
         children: [
           // Chips Section
           Text(
-            'Chips',
+            'CHIPS',
             style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.5),
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              letterSpacing: 1,
+              color: Colors.white.withValues(alpha: 0.4),
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 1.5,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Row(
             children: [
               Expanded(
@@ -586,9 +693,10 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
                   amount: '100K',
                   price: '\$0.99',
                   color: Colors.white.withValues(alpha: 0.6),
+                  onTap: () => _buy(IAPProducts.chips100k),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Expanded(
                 child: CurrencyCard(
                   emoji: '🪙',
@@ -596,9 +704,10 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
                   price: '\$4.99',
                   color: Colors.white.withValues(alpha: 0.6),
                   bonus: '+100K',
+                  onTap: () => _buy(IAPProducts.chips1m),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Expanded(
                 child: CurrencyCard(
                   emoji: '🪙',
@@ -607,11 +716,12 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
                   color: Colors.white.withValues(alpha: 0.6),
                   bonus: '+400K',
                   isBest: true,
+                  onTap: () => _buy(IAPProducts.chips4m),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
@@ -621,9 +731,10 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
                   price: '\$19.99',
                   color: Colors.white.withValues(alpha: 0.6),
                   bonus: '+1.2M',
+                  onTap: () => _buy(IAPProducts.chips12m),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Expanded(
                 child: CurrencyCard(
                   emoji: '🪙',
@@ -631,9 +742,10 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
                   price: '\$49.99',
                   color: Colors.white.withValues(alpha: 0.6),
                   bonus: '+4M',
+                  onTap: () => _buy(IAPProducts.chips40m),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Expanded(
                 child: CurrencyCard(
                   emoji: '🪙',
@@ -641,23 +753,24 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
                   price: '\$99.99',
                   color: Colors.white.withValues(alpha: 0.6),
                   bonus: '+12M',
+                  onTap: () => _buy(IAPProducts.chips120m),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 28),
 
           // Gems Section
           Text(
-            'Gems',
+            'GEMS',
             style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.5),
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              letterSpacing: 1,
+              color: Colors.white.withValues(alpha: 0.4),
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 1.5,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Row(
             children: [
               Expanded(
@@ -666,9 +779,10 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
                   amount: '80',
                   price: '\$0.99',
                   color: Colors.white.withValues(alpha: 0.6),
+                  onTap: () => _buy(IAPProducts.gems80),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Expanded(
                 child: CurrencyCard(
                   emoji: '💎',
@@ -676,9 +790,10 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
                   price: '\$4.99',
                   color: Colors.white.withValues(alpha: 0.6),
                   bonus: '+50',
+                  onTap: () => _buy(IAPProducts.gems500),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Expanded(
                 child: CurrencyCard(
                   emoji: '💎',
@@ -687,11 +802,12 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
                   color: Colors.white.withValues(alpha: 0.6),
                   bonus: '+200',
                   isBest: true,
+                  onTap: () => _buy(IAPProducts.gems1200),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
@@ -701,9 +817,10 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
                   price: '\$19.99',
                   color: Colors.white.withValues(alpha: 0.6),
                   bonus: '+500',
+                  onTap: () => _buy(IAPProducts.gems3000),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Expanded(
                 child: CurrencyCard(
                   emoji: '💎',
@@ -711,9 +828,10 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
                   price: '\$49.99',
                   color: Colors.white.withValues(alpha: 0.6),
                   bonus: '+1500',
+                  onTap: () => _buy(IAPProducts.gems8000),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 12),
               Expanded(
                 child: CurrencyCard(
                   emoji: '💎',
@@ -721,6 +839,7 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
                   price: '\$99.99',
                   color: Colors.white.withValues(alpha: 0.6),
                   bonus: '+4000',
+                  onTap: () => _buy(IAPProducts.gems20000),
                 ),
               ),
             ],
@@ -851,32 +970,32 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
 
   Widget _buildChestsTab() {
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Info banner
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: const Color(0xFF2196F3).withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFF2196F3).withValues(alpha: 0.3)),
+              color: Colors.white.withValues(alpha: 0.03),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
             ),
             child: Row(
               children: [
-                const Text('💡', style: TextStyle(fontSize: 24)),
+                Icon(Icons.info_outline_rounded, color: Colors.white.withValues(alpha: 0.4), size: 20),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Chests contain random rewards including chips, cosmetics, and rare items!',
-                    style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 13),
+                    'Chests contain random rewards including chips, cosmetics, and rare items.',
+                    style: TextStyle(color: Colors.white.withValues(alpha: 0.5), fontSize: 12),
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
 
           // Chests Grid
           ModernChestCard(
@@ -931,5 +1050,9 @@ class ShopTabState extends State<ShopTab> with SingleTickerProviderStateMixin {
 
   void _showLuckyHandDialog(BuildContext context) {
     showDialog(context: context, builder: (context) => const LuckyHandDialog()).then((_) => refreshBalance());
+  }
+
+  void _showFreeChipsDialog(BuildContext context) {
+    FreeChipsDialog.show(context).then((_) => refreshBalance());
   }
 }

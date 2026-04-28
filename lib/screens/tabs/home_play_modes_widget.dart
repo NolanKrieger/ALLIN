@@ -31,9 +31,9 @@ class HomePlayModesSection extends StatelessWidget {
                   key: ValueKey('playCards_$isProUser'),
                   controller: playCardController,
                   onPageChanged: onPageChanged,
-                  itemCount: 5,
+                  itemCount: 4,
                   itemBuilder: (context, index) {
-                    final isLast = index == 4;
+                    final isLast = index == 3;
                     return Padding(
                       padding: EdgeInsets.only(right: isLast ? 0 : 12),
                       child: buildPlayModeCardByIndex(index),
@@ -46,7 +46,7 @@ class HomePlayModesSection extends StatelessWidget {
           const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(5, (index) {
+            children: List.generate(4, (index) {
               return AnimatedContainer(
                 duration: const Duration(milliseconds: 300),
                 curve: Curves.easeOutCubic,
@@ -73,6 +73,8 @@ class PlayModeCard extends StatelessWidget {
   final List<Color> gradient;
   final VoidCallback onTap;
   final bool isLocked;
+  final Color? iconColor; // Optional tint for the icon (e.g. rank color)
+  final Widget? trailing; // Optional widget shown in top-right instead of chevron
 
   const PlayModeCard({
     super.key,
@@ -82,6 +84,8 @@ class PlayModeCard extends StatelessWidget {
     required this.gradient,
     required this.onTap,
     this.isLocked = false,
+    this.iconColor,
+    this.trailing,
   });
 
   @override
@@ -111,10 +115,14 @@ class PlayModeCard extends StatelessWidget {
                     children: [
                       Icon(
                         icon,
-                        color: isLocked ? Colors.white.withValues(alpha: 0.4) : Colors.white,
+                        color: isLocked
+                            ? Colors.white.withValues(alpha: 0.4)
+                            : iconColor ?? Colors.white,
                         size: 32,
                       ),
-                      if (isLocked)
+                      if (trailing != null)
+                        trailing!
+                      else if (isLocked)
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(

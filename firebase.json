@@ -1,41 +1,95 @@
 {
-    "hosting": {
-        "public": "build/web",
-        "ignore": [
-            "firebase.json",
-            "**/.*",
-            "**/node_modules/**"
-        ],
-        "rewrites": [
-            {
-                "source": "**",
-                "destination": "/index.html"
-            }
+  "hosting": {
+    "public": "build/web",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "headers": [
+      {
+        "source": "/index.html",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, no-store, must-revalidate"
+          }
         ]
-    },
-    "flutter": {
-        "platforms": {
-            "android": {
-                "default": {
-                    "projectId": "allin-d0e2d",
-                    "appId": "1:635995796421:android:e98032f13cd97997e6d1ac",
-                    "fileOutput": "android/app/google-services.json"
-                }
-            },
-            "dart": {
-                "lib/firebase_options.dart": {
-                    "projectId": "allin-d0e2d",
-                    "configurations": {
-                        "android": "1:635995796421:android:e98032f13cd97997e6d1ac",
-                        "ios": "1:635995796421:ios:1d156c9ff34066ace6d1ac",
-                        "windows": "1:635995796421:web:91217e49d3093a4fe6d1ac"
-                    }
-                }
-            }
+      },
+      {
+        "source": "/manifest.json",
+        "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+      },
+      {
+        "source": "/flutter_service_worker.js",
+        "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+      },
+      {
+        "source": "**/*.@(js|wasm)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=31536000, immutable"
+          }
+        ]
+      },
+      {
+        "source": "/assets/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=31536000, immutable"
+          }
+        ]
+      },
+      {
+        "source": "/canvaskit/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=31536000, immutable"
+          }
+        ]
+      },
+      {
+        "source": "/icons/**",
+        "headers": [
+          { "key": "Cache-Control", "value": "public, max-age=2592000" }
+        ]
+      },
+      {
+        "source": "**/*.@(png|jpg|jpeg|gif|svg|webp|ico)",
+        "headers": [
+          { "key": "Cache-Control", "value": "public, max-age=2592000" }
+        ]
+      }
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "allin-d0e2d",
+          "appId": "1:635995796421:android:e98032f13cd97997e6d1ac",
+          "fileOutput": "android/app/google-services.json"
         }
-    },
-    "claude": {
-        "autoUpdaterStatus": "disabled",
-        "bypassPermissionsModeAccepted": true
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "allin-d0e2d",
+          "configurations": {
+            "android": "1:635995796421:android:e98032f13cd97997e6d1ac",
+            "ios": "1:635995796421:ios:1d156c9ff34066ace6d1ac",
+            "windows": "1:635995796421:web:91217e49d3093a4fe6d1ac"
+          }
+        }
+      }
     }
+  },
+  "claude": {
+    "autoUpdaterStatus": "disabled",
+    "bypassPermissionsModeAccepted": true
+  }
 }

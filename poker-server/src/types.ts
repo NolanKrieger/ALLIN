@@ -6,19 +6,19 @@ export interface PlayingCard {
 
 /** Game phases for Texas Hold'em */
 export enum GamePhase {
-  Preflop = 'preflop',
-  Flop = 'flop',
-  Turn = 'turn',
-  River = 'river',
-  Showdown = 'showdown',
-  WaitingForPlayers = 'waiting_for_players',
+  Preflop = "preflop",
+  Flop = "flop",
+  Turn = "turn",
+  River = "river",
+  Showdown = "showdown",
+  WaitingForPlayers = "waiting_for_players",
 }
 
 /** Room status */
 export enum RoomStatus {
-  Waiting = 'waiting',
-  Playing = 'playing',
-  Finished = 'finished',
+  Waiting = "waiting",
+  Playing = "playing",
+  Finished = "finished",
 }
 
 /** Player in a game */
@@ -67,6 +67,104 @@ export interface RoomState {
   buyIns: Record<string, number>;
   /** Players eliminated during SNG, in elimination order (first out first) */
   eliminatedPlayers: Array<{ uid: string; displayName: string }>;
+  /** Tournament this room belongs to (set for MTT tables only) */
+  tournamentId?: string;
+}
+
+/** Tournament status lifecycle */
+export enum TournamentStatus {
+  Scheduled = "scheduled", // created, registration not yet open
+  Registering = "registering", // accepting registrations
+  Starting = "starting", // brief countdown, building tables
+  Running = "running", // tables live, blinds progressing
+  Finished = "finished", // payouts done
+  Cancelled = "cancelled", // not enough players
+}
+
+/** A single blind level in a tournament structure */
+export interface BlindLevel {
+  level: number; // 1-indexed
+  smallBlind: number;
+  bigBlind: number;
+  durationSec: number;
+}
+
+/** A registered tournament player */
+export interface TournamentPlayer {
+  uid: string;
+  displayName: string;
+  avatarIndex: number;
+  registeredAt: number;
+  status: "registered" | "playing" | "eliminated";
+  currentTableId: string | null;
+  finishPlace: number | null; // set when busted or won
+  prizeAwarded: number; // chips paid out at end
+  eloDelta?: number;
+  newElo?: number;
+}
+
+/** Server-side tournament state */
+export interface Tournament {
+  id: string;
+  name: string;
+  buyIn: number;
+  startingChips: number;
+  maxPlayers: number;
+  minPlayers: number;
+  seatsPerTable: number;
+  registrationOpenAt: number;
+  scheduledStartAt: number;
+  blindStructure: BlindLevel[];
+  payoutPercentages: number[];
+  status: TournamentStatus;
+  players: TournamentPlayer[];
+  tableIds: string[];
+  currentBlindLevel: number; // 0-indexed
+  blindLevelStartedAt: number | null;
+  startedAt: number | null;
+  finishedAt: number | null;
+  prizePool: number;
+}
+
+/** Compact tournament summary for lobby list */
+export interface TournamentSummary {
+  id: string;
+  name: string;
+  buyIn: number;
+  startingChips: number;
+  maxPlayers: number;
+  minPlayers: number;
+  registeredCount: number;
+  prizePool: number;
+  scheduledStartAt: number;
+  status: TournamentStatus;
+  paidPlaces: number;
+  firstPlacePrize: number;
+  playersRemaining: number;
+}
+
+export function toTournamentSummary(t: Tournament): TournamentSummary {
+  const paidPlaces = t.payoutPercentages.length;
+  const firstPct = t.payoutPercentages[0] ?? 0;
+  const firstPlacePrize = Math.round((t.prizePool * firstPct) / 100);
+  const playersRemaining = t.players.filter(
+    (p) => p.status !== "eliminated",
+  ).length;
+  return {
+    id: t.id,
+    name: t.name,
+    buyIn: t.buyIn,
+    startingChips: t.startingChips,
+    maxPlayers: t.maxPlayers,
+    minPlayers: t.minPlayers,
+    registeredCount: t.players.length,
+    prizePool: t.prizePool,
+    scheduledStartAt: t.scheduledStartAt,
+    status: t.status,
+    paidPlaces,
+    firstPlacePrize,
+    playersRemaining,
+  };
 }
 
 /** Client-visible player state (cards hidden for opponents) */
@@ -111,6 +209,7 @@ export interface ClientGameState {
   turnTimeLimit: number;
   isAllInRunout: boolean;
   defaultChips: number;
+  tournamentId?: string;
 }
 
 /** Socket auth data attached after handshake */
@@ -207,5 +306,6 @@ export function toClientGameState(room: RoomState): ClientGameState {
     turnTimeLimit: room.turnTimeLimit,
     isAllInRunout: room.isAllInRunout,
     defaultChips: room.defaultChips,
+    tournamentId: room.tournamentId,
   };
 }

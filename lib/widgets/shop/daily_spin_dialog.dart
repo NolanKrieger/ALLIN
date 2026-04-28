@@ -71,6 +71,7 @@ class DailySpinDialogState extends State<DailySpinDialog> with SingleTickerProvi
 
       // Record the spin locally
       await UserPreferences.recordDailySpin();
+      await UserPreferences.recordWheelSpin();
 
       // Use UserService as single source of truth (updates Firestore + local cache)
       try {

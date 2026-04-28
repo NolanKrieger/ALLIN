@@ -428,7 +428,7 @@ void showUsernameSignIn(
               // Sign out first
               await AuthService().signOut();
 
-              if (defaultTargetPlatform == TargetPlatform.windows) {
+              if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
                 // Windows: Sign in via game server
                 final result = await AuthService().signInOnWindows(
                   username: username,

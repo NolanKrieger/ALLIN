@@ -1,30 +1,46 @@
-import admin from 'firebase-admin';
-import { Socket } from 'socket.io';
-import { SocketAuth } from '../types';
-import { env } from '../environment';
-import https from 'https';
-import http from 'http';
-import fs from 'fs';
+import admin from "firebase-admin";
+import { Socket } from "socket.io";
+import { SocketAuth } from "../types";
+import { env } from "../environment";
+import https from "https";
+import http from "http";
+import fs from "fs";
 
 let firebaseInitialized = false;
 
-/** Initialize Firebase Admin SDK if service account exists */
+/** Initialize Firebase Admin SDK from env var JSON or service account file */
 export function initFirebaseAdmin(): void {
   if (firebaseInitialized) return;
 
   try {
-    if (fs.existsSync(env.firebaseServiceAccountPath)) {
-      const serviceAccount = JSON.parse(fs.readFileSync(env.firebaseServiceAccountPath, 'utf8'));
+    // Priority 1: FIREBASE_SERVICE_ACCOUNT env var (JSON string — used in production/Railway)
+    if (env.firebaseServiceAccount) {
+      const serviceAccount = JSON.parse(env.firebaseServiceAccount);
       admin.initializeApp({
         credential: admin.credential.cert(serviceAccount),
       });
       firebaseInitialized = true;
-      console.log('[Auth] Firebase Admin SDK initialized');
+      console.log("[Auth] Firebase Admin SDK initialized (from env var)");
+      return;
+    }
+
+    // Priority 2: Service account file on disk (local dev)
+    if (fs.existsSync(env.firebaseServiceAccountPath)) {
+      const serviceAccount = JSON.parse(
+        fs.readFileSync(env.firebaseServiceAccountPath, "utf8"),
+      );
+      admin.initializeApp({
+        credential: admin.credential.cert(serviceAccount),
+      });
+      firebaseInitialized = true;
+      console.log("[Auth] Firebase Admin SDK initialized (from file)");
     } else {
-      console.log('[Auth] No service account found - running in dev mode (no auth verification)');
+      console.log(
+        "[Auth] No service account found - running in dev mode (no auth verification)",
+      );
     }
   } catch (e) {
-    console.error('[Auth] Failed to initialize Firebase Admin:', e);
+    console.error("[Auth] Failed to initialize Firebase Admin:", e);
   }
 }
 
@@ -39,7 +55,10 @@ async function verifyIdToken(token: string): Promise<SocketAuth | null> {
     const decoded = await admin.auth().verifyIdToken(token);
     return {
       uid: decoded.uid,
-      displayName: decoded.name || decoded.email?.split('@')[0] || `Player${decoded.uid.substring(0, 4)}`,
+      displayName:
+        decoded.name ||
+        decoded.email?.split("@")[0] ||
+        `Player${decoded.uid.substring(0, 4)}`,
     };
   } catch {
     return null;
@@ -50,10 +69,15 @@ async function verifyIdToken(token: string): Promise<SocketAuth | null> {
  * Verify Windows client auth via Firebase Auth REST API.
  * Windows clients pass email+password since Flutter Firebase SDK has threading issues on Windows.
  */
-async function verifyPasswordAuth(email: string, password: string): Promise<SocketAuth | null> {
+async function verifyPasswordAuth(
+  email: string,
+  password: string,
+): Promise<SocketAuth | null> {
   const apiKey = env.firebaseWebApiKey;
   if (!apiKey) {
-    console.warn('[Auth] FIREBASE_WEB_API_KEY not set - password auth unavailable');
+    console.warn(
+      "[Auth] FIREBASE_WEB_API_KEY not set - password auth unavailable",
+    );
     return null;
   }
 
@@ -67,25 +91,30 @@ async function verifyPasswordAuth(email: string, password: string): Promise<Sock
     const req = https.request(
       `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${apiKey}`,
       {
-        method: 'POST',
+        method: "POST",
         headers: {
-          'Content-Type': 'application/json',
-          'Content-Length': Buffer.byteLength(postData),
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(postData),
         },
       },
       (res) => {
-        let body = '';
-        res.on('data', (chunk: Buffer) => { body += chunk.toString(); });
-        res.on('end', () => {
+        let body = "";
+        res.on("data", (chunk: Buffer) => {
+          body += chunk.toString();
+        });
+        res.on("end", () => {
           try {
             const json = JSON.parse(body);
             if (json.localId && res.statusCode === 200) {
               resolve({
                 uid: json.localId,
-                displayName: json.displayName || email.split('@')[0],
+                displayName: json.displayName || email.split("@")[0],
               });
             } else {
-              console.warn('[Auth] Password auth failed:', json.error?.message || 'unknown error');
+              console.warn(
+                "[Auth] Password auth failed:",
+                json.error?.message || "unknown error",
+              );
               resolve(null);
             }
           } catch {
@@ -95,8 +124,8 @@ async function verifyPasswordAuth(email: string, password: string): Promise<Sock
       },
     );
 
-    req.on('error', (err) => {
-      console.error('[Auth] Password auth request error:', err.message);
+    req.on("error", (err) => {
+      console.error("[Auth] Password auth request error:", err.message);
       resolve(null);
     });
 
@@ -142,7 +171,7 @@ export async function authMiddleware(
     return next();
   }
 
-  next(new Error('Authentication failed'));
+  next(new Error("Authentication failed"));
 }
 
 /** Get auth data from a socket */

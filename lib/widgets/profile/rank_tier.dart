@@ -42,11 +42,11 @@ class EloRank {
   static Color colorFor(String rank) {
     switch (rank) {
       case 'Bronze':
-        return const Color(0xFFCD7F32);
+        return const Color(0xFFE8A04E);
       case 'Silver':
-        return const Color(0xFFC0C0C0);
+        return const Color(0xFFD8D8E8);
       case 'Gold':
-        return const Color(0xFFFFD700);
+        return const Color(0xFFFFE23D);
       case 'Platinum':
         return const Color(0xFF00CED1);
       case 'Diamond':
@@ -60,6 +60,26 @@ class EloRank {
     }
   }
 
+  /// Icon for a given rank name
+  static IconData iconFor(String rank) {
+    switch (rank) {
+      case 'Bronze':
+      case 'Silver':
+      case 'Gold':
+        return Icons.military_tech;
+      case 'Platinum':
+        return Icons.workspace_premium;
+      case 'Diamond':
+        return Icons.diamond;
+      case 'Champion':
+        return Icons.emoji_events;
+      case 'Legend':
+        return Icons.whatshot;
+      default:
+        return Icons.military_tech;
+    }
+  }
+
   /// Derive rank from an ELO rating
   factory EloRank.fromElo(int elo) {
     // Clamp to 0 minimum
@@ -69,34 +89,35 @@ class EloRank {
     int floor;
     int ceiling;
 
-    if (e < 800) {
+    // Thresholds match server RankedBrackets and ranked_bracket.dart
+    if (e < 1000) {
       name = 'Bronze';
       floor = 0;
-      ceiling = 800;
-    } else if (e < 1000) {
-      name = 'Silver';
-      floor = 800;
       ceiling = 1000;
-    } else if (e < 1200) {
-      name = 'Gold';
+    } else if (e < 1300) {
+      name = 'Silver';
       floor = 1000;
-      ceiling = 1200;
-    } else if (e < 1400) {
-      name = 'Platinum';
-      floor = 1200;
-      ceiling = 1400;
+      ceiling = 1300;
     } else if (e < 1600) {
-      name = 'Diamond';
-      floor = 1400;
+      name = 'Gold';
+      floor = 1300;
       ceiling = 1600;
     } else if (e < 1900) {
-      name = 'Champion';
+      name = 'Platinum';
       floor = 1600;
       ceiling = 1900;
+    } else if (e < 2200) {
+      name = 'Diamond';
+      floor = 1900;
+      ceiling = 2200;
+    } else if (e < 2500) {
+      name = 'Champion';
+      floor = 2200;
+      ceiling = 2500;
     } else {
       name = 'Legend';
-      floor = 1900;
-      ceiling = 2200; // Visual cap for progress bar
+      floor = 2500;
+      ceiling = 3000; // Visual cap for progress bar
     }
 
     // Sub-division within the rank (III → II → I)
@@ -137,18 +158,7 @@ class RankTier extends StatelessWidget {
 
   const RankTier({super.key, required this.name, required this.color, required this.isActive});
 
-  IconData _getIconForRank() {
-    switch (name) {
-      case 'Diamond':
-        return Icons.diamond;
-      case 'Champion':
-        return Icons.emoji_events;
-      case 'Legend':
-        return Icons.whatshot;
-      default:
-        return Icons.military_tech;
-    }
-  }
+  IconData _getIconForRank() => EloRank.iconFor(name);
 
   @override
   Widget build(BuildContext context) {

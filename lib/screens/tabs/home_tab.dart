@@ -26,8 +26,10 @@ import '../../widgets/team/team_create_dialog.dart';
 import '../../widgets/team/team_leave_dialog.dart';
 import '../../widgets/team/team_action_dialogs.dart';
 import '../../widgets/team/team_invite_dialog.dart';
+import '../../widgets/team/pending_invites_dialog.dart';
 import 'home_play_modes_widget.dart';
 import 'home_team_section_widget.dart';
+import 'home_tournament_card.dart';
 
 class HomeTab extends StatefulWidget {
   final VoidCallback? onNavigateToShop;
@@ -53,6 +55,8 @@ class HomeTabState extends State<HomeTab> {
   // ignore: unused_field
   int _chipBalance = 1000;
   Team? _userTeam;
+  List<TeamInvite> _pendingInvites = [];
+  Timer? _invitePoller;
   StreamSubscription? _friendsSub;
   StreamSubscription? _notificationsSub;
   StreamSubscription? _requestsSub;
@@ -81,10 +85,17 @@ class HomeTabState extends State<HomeTab> {
     _loadFriendsData();
     _loadChipBalance();
     _loadUserTeam();
+    _loadPendingInvites();
+    // Poll for new invites periodically (Firestore realtime works too,
+    // but polling covers Windows HTTP path uniformly).
+    _invitePoller = Timer.periodic(
+      const Duration(seconds: 60),
+      (_) => _loadPendingInvites(),
+    );
 
     // On Windows, skip Firestore sync entirely (Firebase is disabled).
     // On other platforms, listen to auth state and sync from Firestore.
-    if (defaultTargetPlatform == TargetPlatform.windows) {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
       // No-op: use local data only
     } else {
       // Listen to auth state changes to reload team when user is confirmed
@@ -154,6 +165,32 @@ class HomeTabState extends State<HomeTab> {
     } catch (e) {
       // If sync fails, continue with local data
     }
+  }
+
+  Future<void> _loadPendingInvites() async {
+    try {
+      final invites = await _teamService.getPendingInvites();
+      if (mounted) setState(() => _pendingInvites = invites);
+    } catch (_) {
+      // Silently ignore — not critical
+    }
+  }
+
+  void _showPendingInvites() {
+    if (_pendingInvites.isEmpty) return;
+    showDialog(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.85),
+      builder: (_) => PendingInvitesDialog(
+        teamService: _teamService,
+        initialInvites: List.of(_pendingInvites),
+        onChanged: () async {
+          await _loadPendingInvites();
+          await _loadUserTeam();
+          _loadChipBalance();
+        },
+      ),
+    );
   }
 
   Future<void> _loadUserTeam() async {
@@ -364,6 +401,7 @@ class HomeTabState extends State<HomeTab> {
     _teamSub?.cancel();
     _authSub?.cancel();
     _balanceSub?.cancel();
+    _invitePoller?.cancel();
     _playCardController.dispose();
     _chatController.dispose();
     _homeScrollController.dispose();
@@ -393,6 +431,7 @@ class HomeTabState extends State<HomeTab> {
     await Future.wait([
       _loadFriendsData(),
       _loadUserTeam(),
+      _loadPendingInvites(),
     ]);
   }
 
@@ -525,6 +564,8 @@ class HomeTabState extends State<HomeTab> {
             userTeam: _userTeam,
             clubExpanded: _clubExpanded,
             teamSectionKey: _teamSectionKey,
+            pendingInviteCount: _pendingInvites.length,
+            onShowInvites: _showPendingInvites,
             onToggleExpanded: () {
               if (_userTeam != null) {
                 final wasExpanded = _clubExpanded;
@@ -557,6 +598,9 @@ class HomeTabState extends State<HomeTab> {
             onBrowseTeams: _showBrowseTeamsDialog,
             teamChatDropdown: _userTeam != null ? _buildTeamChatDropdown() : null,
           ),
+
+          // Tournaments Preview Card
+          const SliverToBoxAdapter(child: HomeTournamentCard()),
 
           // Tutorial Button
           SliverToBoxAdapter(
@@ -631,16 +675,6 @@ class HomeTabState extends State<HomeTab> {
         );
       case 2:
         return PlayModeCard(
-          title: 'Tournaments',
-          subtitle: 'Compete for prizes',
-          icon: Icons.emoji_events_rounded,
-          gradient: const [Color(0xFFF59E0B), Color(0xFFD97706)],
-          onTap: () {
-            showFeedback(context, 'Tournaments coming soon!', type: FeedbackType.info);
-          },
-        );
-      case 3:
-        return PlayModeCard(
           title: 'Practice',
           subtitle: 'Play vs bots',
           icon: Icons.smart_toy_rounded,
@@ -648,7 +682,7 @@ class HomeTabState extends State<HomeTab> {
           onTap: () =>
               Navigator.push(context, MaterialPageRoute(builder: (_) => const GameScreen(gameMode: 'Practice'))),
         );
-      case 4:
+      case 3:
       default:
         return PlayModeCard(
           title: 'Private Games',

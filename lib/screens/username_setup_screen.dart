@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:provider/provider.dart';
 import '../config/socket_config.dart';
+import '../providers/user_session_provider.dart';
 import '../services/auth_service.dart';
 import '../services/game_service.dart';
 import '../services/user_service.dart';
@@ -22,6 +24,7 @@ class _UsernameSetupScreenState extends State<UsernameSetupScreen> {
   final _authService = AuthService();
   bool _isLoading = false;
   bool _obscurePassword = true;
+  bool _isLoginMode = false;
   String? _errorMessage;
 
   @override
@@ -31,7 +34,7 @@ class _UsernameSetupScreenState extends State<UsernameSetupScreen> {
     super.dispose();
   }
 
-  Future<void> _createAccount() async {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() {
@@ -41,28 +44,43 @@ class _UsernameSetupScreenState extends State<UsernameSetupScreen> {
 
     try {
       final username = _usernameController.text.trim();
+      final password = _passwordController.text;
 
       String? socketAuthToken;
       String? socketUid;
       String socketDisplayName = username;
 
-      if (defaultTargetPlatform == TargetPlatform.windows) {
-        // Windows: Register via game server (creates Firebase Auth + Firestore doc server-side)
-        final result = await _authService.registerOnWindows(
-          username: username,
-          password: _passwordController.text,
-        );
-        socketAuthToken = result.idToken;
-        socketUid = result.uid;
-        socketDisplayName = result.displayName;
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+        if (_isLoginMode) {
+          final result = await _authService.signInOnWindows(
+            username: username,
+            password: password,
+          );
+          socketAuthToken = result.idToken;
+          socketUid = result.uid;
+          socketDisplayName = result.displayName;
+        } else {
+          final result = await _authService.registerOnWindows(
+            username: username,
+            password: password,
+          );
+          socketAuthToken = result.idToken;
+          socketUid = result.uid;
+          socketDisplayName = result.displayName;
+        }
       } else {
-        // Other platforms: Register with Firebase SDK directly
-        await _authService.registerWithUsername(
-          username: username,
-          password: _passwordController.text,
-        );
+        if (_isLoginMode) {
+          await _authService.signInWithUsername(
+            username: username,
+            password: password,
+          );
+        } else {
+          await _authService.registerWithUsername(
+            username: username,
+            password: password,
+          );
+        }
 
-        // Sync user data from Firestore
         await UserService().syncAllUserData();
 
         final user = FirebaseAuth.instance.currentUser;
@@ -71,7 +89,12 @@ class _UsernameSetupScreenState extends State<UsernameSetupScreen> {
         socketDisplayName = user?.displayName ?? username;
       }
 
-      // Connect to game server with token-based auth (same for all platforms)
+      // Update the provider so the rest of the app sees the login state
+      if (mounted) {
+        context.read<UserSessionProvider>().refresh();
+      }
+
+      // Connect to game server
       if (SocketConfig.useSocketIO && mounted) {
         try {
           GameService().connectSocket(
@@ -90,15 +113,32 @@ class _UsernameSetupScreenState extends State<UsernameSetupScreen> {
         );
       }
     } catch (e) {
+      debugPrint('Auth error: $e');
       if (mounted) {
         String errorMsg;
         final errorStr = e.toString().toLowerCase();
-        if (errorStr.contains('already taken') || errorStr.contains('email-already-in-use')) {
-          errorMsg = 'Username already taken. Try another one!';
-        } else if (errorStr.contains('weak-password')) {
-          errorMsg = 'Password is too weak. Use at least 6 characters.';
+        if (_isLoginMode) {
+          if (errorStr.contains('invalid') || errorStr.contains('not_found') || errorStr.contains('wrong-password')) {
+            errorMsg = 'Invalid username or password.';
+          } else if (errorStr.contains('connection') || errorStr.contains('socket') || errorStr.contains('timeout')) {
+            errorMsg = 'Cannot reach game server. Is it running?';
+          } else {
+            errorMsg = 'Error signing in. Please try again.';
+          }
         } else {
-          errorMsg = 'Error creating account. Please try again.';
+          if (errorStr.contains('already taken') || errorStr.contains('email-already-in-use')) {
+            errorMsg = 'Username already taken. Try another one!';
+          } else if (errorStr.contains('weak-password')) {
+            errorMsg = 'Password is too weak. Use at least 6 characters.';
+          } else if (errorStr.contains('connection') || errorStr.contains('socket') || errorStr.contains('timeout')) {
+            errorMsg = 'Cannot reach game server. Is it running?';
+          } else {
+            errorMsg = 'Error creating account. Please try again.';
+          }
+        }
+        // In debug mode, append the actual error for easier diagnosis
+        if (kDebugMode && !errorStr.contains('already taken')) {
+          errorMsg += '\n(Debug: $e)';
         }
         setState(() => _errorMessage = errorMsg);
       }
@@ -131,7 +171,7 @@ class _UsernameSetupScreenState extends State<UsernameSetupScreen> {
                       borderRadius: BorderRadius.circular(16),
                     ),
                     child: Icon(
-                      Icons.person_add_outlined,
+                      _isLoginMode ? Icons.login_outlined : Icons.person_add_outlined,
                       color: Colors.white.withValues(alpha: 0.6),
                       size: 28,
                     ),
@@ -140,7 +180,7 @@ class _UsernameSetupScreenState extends State<UsernameSetupScreen> {
 
                   // Welcome text
                   Text(
-                    'Create Account',
+                    _isLoginMode ? 'Sign In' : 'Create Account',
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.9),
                       fontSize: 22,
@@ -149,7 +189,9 @@ class _UsernameSetupScreenState extends State<UsernameSetupScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Choose a username and password',
+                    _isLoginMode
+                        ? 'Enter your username and password'
+                        : 'Choose a username and password',
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.4),
                       fontSize: 13,
@@ -258,12 +300,12 @@ class _UsernameSetupScreenState extends State<UsernameSetupScreen> {
                   ),
                   const SizedBox(height: 20),
 
-                  // Create Account button
+                  // Submit button
                   Container(
                     constraints: const BoxConstraints(maxWidth: 340),
                     width: double.infinity,
                     child: ElevatedButton(
-                      onPressed: _isLoading ? null : _createAccount,
+                      onPressed: _isLoading ? null : _submit,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.white,
                         foregroundColor: Colors.black,
@@ -283,13 +325,44 @@ class _UsernameSetupScreenState extends State<UsernameSetupScreen> {
                                 color: Colors.black,
                               ),
                             )
-                          : const Text(
-                              'Create Account',
-                              style: TextStyle(
+                          : Text(
+                              _isLoginMode ? 'Sign In' : 'Create Account',
+                              style: const TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Toggle between create/login
+                  GestureDetector(
+                    onTap: _isLoading
+                        ? null
+                        : () => setState(() {
+                              _isLoginMode = !_isLoginMode;
+                              _errorMessage = null;
+                            }),
+                    child: Text.rich(
+                      TextSpan(
+                        text: _isLoginMode
+                            ? "Don't have an account? "
+                            : 'Already have an account? ',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.4),
+                          fontSize: 13,
+                        ),
+                        children: [
+                          TextSpan(
+                            text: _isLoginMode ? 'Create one' : 'Sign in',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.8),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],

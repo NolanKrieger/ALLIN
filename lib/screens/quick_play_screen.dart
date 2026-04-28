@@ -23,6 +23,7 @@ class _QuickPlayScreenState extends State<QuickPlayScreen> {
   final GameService _gameService = GameService();
 
   bool _isLoading = false;
+  bool _fillWithBots = false;
   int _selectedBlindIndex = 1; // Default to second level
   int _chipBalance = 0;
   StreamSubscription<int>? _balanceSub;
@@ -80,7 +81,7 @@ class _QuickPlayScreenState extends State<QuickPlayScreen> {
 
   Future<void> _ensureAuthenticated() async {
     // On Windows, Firebase is disabled - skip auth
-    if (defaultTargetPlatform == TargetPlatform.windows) return;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) return;
     if (!_authService.isLoggedIn) {
       await _authService.signInAnonymously();
     }
@@ -113,7 +114,7 @@ class _QuickPlayScreenState extends State<QuickPlayScreen> {
       if (SocketConfig.useSocketIO) {
         // Socket mode: server validates buy-in and handles matchmaking
         // Server deducts chips — if insufficient, returns error
-        roomId = await _gameService.quickPlay(bigBlind: bigBlind, startingChips: buyIn);
+        roomId = await _gameService.quickPlay(bigBlind: bigBlind, startingChips: buyIn, fillBots: _fillWithBots);
       } else {
         // Legacy Firebase mode: client-side matchmaking
         // Clean up stale/finished rooms before matchmaking
@@ -363,6 +364,67 @@ class _QuickPlayScreenState extends State<QuickPlayScreen> {
                 ),
 
                 const Spacer(flex: 2),
+
+                // Dev: fill with bots toggle
+                GestureDetector(
+                  onTap: () => setState(() => _fillWithBots = !_fillWithBots),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    margin: const EdgeInsets.only(bottom: 16),
+                    decoration: BoxDecoration(
+                      color: _fillWithBots
+                          ? Colors.white.withValues(alpha: 0.12)
+                          : Colors.white.withValues(alpha: 0.04),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: _fillWithBots
+                            ? Colors.white.withValues(alpha: 0.3)
+                            : Colors.white.withValues(alpha: 0.08),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.smart_toy_outlined,
+                          color: _fillWithBots ? Colors.white : Colors.white.withValues(alpha: 0.4),
+                          size: 20,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Fill with bots',
+                            style: TextStyle(
+                              color: _fillWithBots ? Colors.white : Colors.white.withValues(alpha: 0.5),
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          width: 40,
+                          height: 22,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(11),
+                            color: _fillWithBots ? Colors.white : Colors.white.withValues(alpha: 0.15),
+                          ),
+                          child: AnimatedAlign(
+                            duration: const Duration(milliseconds: 150),
+                            alignment: _fillWithBots ? Alignment.centerRight : Alignment.centerLeft,
+                            child: Container(
+                              width: 18,
+                              height: 18,
+                              margin: const EdgeInsets.symmetric(horizontal: 2),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: _fillWithBots ? const Color(0xFF0A0A0A) : Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
 
                 // Play button - disabled if can't afford
                 GestureDetector(

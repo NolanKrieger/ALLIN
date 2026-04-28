@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../widgets/common/mobile_wrapper.dart';
+import '../services/user_preferences.dart';
 import 'game_flow_logic.dart';
 import 'game_setup_widget.dart';
 import 'game_table_widget.dart';
@@ -19,14 +20,22 @@ class GameScreen extends StatefulWidget {
 }
 
 class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin, GameFlowLogicMixin {
+  DateTime? _sessionStart;
+
   @override
   void initState() {
     super.initState();
     initFoldAnimation(this);
+    _sessionStart = DateTime.now();
   }
 
   @override
   void dispose() {
+    // Record play time for this session
+    if (_sessionStart != null) {
+      final minutes = DateTime.now().difference(_sessionStart!).inMinutes;
+      if (minutes > 0) UserPreferences.addPlayTimeMinutes(minutes);
+    }
     disposeFoldAnimation();
     super.dispose();
   }

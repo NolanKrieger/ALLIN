@@ -27,7 +27,7 @@ class RoomService {
     return _auth!;
   }
 
-  static bool get _isWindows => defaultTargetPlatform == TargetPlatform.windows;
+  static bool get _isWindows => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
   /// Standard headers for JSON requests
   static const Map<String, String> _jsonHeaders = {

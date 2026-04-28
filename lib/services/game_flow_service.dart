@@ -27,7 +27,7 @@ class GameFlowService {
     return _auth!;
   }
 
-  static bool get _isWindows => defaultTargetPlatform == TargetPlatform.windows;
+  static bool get _isWindows => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
   String? get currentUserId => _isWindows ? UserPreferences.cachedUid : _authInstance.currentUser?.uid;
 

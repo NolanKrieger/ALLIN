@@ -1,145 +1,243 @@
-import { RoomState, RoomStatus, GamePlayer } from '../types';
-import { creditChips, refundActiveRooms } from '../services/ChipService';
+import Redis from "ioredis";
+import { RoomState, RoomStatus } from "../types";
+import { creditChips, refundActiveRooms } from "../services/ChipService";
+import { getRedisClient } from "../services/RedisClient";
+
+// --- Redis key prefixes ---
+const ROOM_KEY_PREFIX = "room:";
+const PLAYER_ROOMS_KEY = "playerRooms";
 
 /**
- * In-memory room registry.
- * Manages all active rooms and player-to-room mappings.
+ * Room registry backed by Redis (production) or in-memory Maps (local dev).
+ * All public methods are async to support Redis operations.
  */
 export class RoomManager {
-  /** All active rooms by ID */
-  private rooms = new Map<string, RoomState>();
+  private redis: Redis | null;
 
-  /** Player UID -> room ID (enforces one room per player) */
-  private playerRooms = new Map<string, string>();
+  /** In-memory fallback when Redis is unavailable */
+  private localRooms = new Map<string, RoomState>();
+  private localPlayerRooms = new Map<string, string>();
 
-  /** Stale room cleanup interval */
   private cleanupInterval: NodeJS.Timeout | null = null;
 
   constructor() {
-    // Clean up stale rooms every 60 seconds
+    this.redis = getRedisClient();
+
+    if (this.redis) {
+      console.log("[RoomManager] Using Redis-backed storage");
+    } else {
+      console.log("[RoomManager] Using in-memory storage (no REDIS_URL)");
+    }
+
     this.cleanupInterval = setInterval(() => this.cleanupStaleRooms(), 60_000);
   }
 
-  /** Get a room by ID */
-  getRoom(roomId: string): RoomState | undefined {
-    return this.rooms.get(roomId);
+  // --- Room CRUD ---
+
+  async getRoom(roomId: string): Promise<RoomState | undefined> {
+    if (!this.redis) return this.localRooms.get(roomId);
+
+    const data = await this.redis.get(ROOM_KEY_PREFIX + roomId);
+    if (!data) return undefined;
+    return JSON.parse(data) as RoomState;
   }
 
-  /** Set/update a room */
-  setRoom(room: RoomState): void {
-    this.rooms.set(room.id, room);
+  async setRoom(room: RoomState): Promise<void> {
+    if (!this.redis) {
+      this.localRooms.set(room.id, room);
+      return;
+    }
+
+    await this.redis.set(ROOM_KEY_PREFIX + room.id, JSON.stringify(room));
   }
 
-  /** Delete a room and clean up player mappings */
-  deleteRoom(roomId: string): void {
-    const room = this.rooms.get(roomId);
-    if (room) {
+  async deleteRoom(roomId: string): Promise<void> {
+    if (!this.redis) {
+      const room = this.localRooms.get(roomId);
+      if (room) {
+        for (const player of room.players) {
+          if (this.localPlayerRooms.get(player.uid) === roomId) {
+            this.localPlayerRooms.delete(player.uid);
+          }
+        }
+      }
+      this.localRooms.delete(roomId);
+      return;
+    }
+
+    // Clean up player mappings before deleting room
+    const data = await this.redis.get(ROOM_KEY_PREFIX + roomId);
+    if (data) {
+      const room = JSON.parse(data) as RoomState;
       for (const player of room.players) {
-        if (this.playerRooms.get(player.uid) === roomId) {
-          this.playerRooms.delete(player.uid);
+        const mapped = await this.redis.hget(PLAYER_ROOMS_KEY, player.uid);
+        if (mapped === roomId) {
+          await this.redis.hdel(PLAYER_ROOMS_KEY, player.uid);
         }
       }
     }
-    this.rooms.delete(roomId);
+    await this.redis.del(ROOM_KEY_PREFIX + roomId);
   }
 
-  /** Get the room a player is currently in */
-  getPlayerRoom(uid: string): string | undefined {
-    return this.playerRooms.get(uid);
+  // --- Player-room tracking ---
+
+  async getPlayerRoom(uid: string): Promise<string | undefined> {
+    if (!this.redis) return this.localPlayerRooms.get(uid);
+
+    const roomId = await this.redis.hget(PLAYER_ROOMS_KEY, uid);
+    return roomId ?? undefined;
   }
 
-  /** Track which room a player is in */
-  setPlayerRoom(uid: string, roomId: string): void {
-    this.playerRooms.set(uid, roomId);
+  async setPlayerRoom(uid: string, roomId: string): Promise<void> {
+    if (!this.redis) {
+      this.localPlayerRooms.set(uid, roomId);
+      return;
+    }
+
+    await this.redis.hset(PLAYER_ROOMS_KEY, uid, roomId);
   }
 
-  /** Remove player from tracking */
-  removePlayerRoom(uid: string): void {
-    this.playerRooms.delete(uid);
+  async removePlayerRoom(uid: string): Promise<void> {
+    if (!this.redis) {
+      this.localPlayerRooms.delete(uid);
+      return;
+    }
+
+    await this.redis.hdel(PLAYER_ROOMS_KEY, uid);
   }
 
-  /** Get all rooms (for lobby listing) */
-  getAllRooms(): RoomState[] {
-    return [...this.rooms.values()];
+  // --- Queries ---
+
+  async getAllRooms(): Promise<RoomState[]> {
+    if (!this.redis) return [...this.localRooms.values()];
+
+    const keys = await this.redis.keys(ROOM_KEY_PREFIX + "*");
+    if (keys.length === 0) return [];
+
+    const pipeline = this.redis.pipeline();
+    for (const key of keys) {
+      pipeline.get(key);
+    }
+    const results = await pipeline.exec();
+    if (!results) return [];
+
+    const rooms: RoomState[] = [];
+    for (const [err, data] of results) {
+      if (!err && data) rooms.push(JSON.parse(data as string));
+    }
+    return rooms;
   }
 
-  /** Get rooms available to join */
-  getJoinableRooms(gameType: string, uid?: string): RoomState[] {
-    return this.getAllRooms().filter(room => {
+  async getJoinableRooms(gameType: string, uid?: string): Promise<RoomState[]> {
+    const allRooms = await this.getAllRooms();
+    return allRooms.filter((room) => {
       const isCorrectType = room.gameType === gameType;
       const notPrivate = !room.isPrivate;
       const notFull = room.players.length < room.maxPlayers;
-      const userNotIn = !uid || !room.players.some(p => p.uid === uid);
+      const userNotIn = !uid || !room.players.some((p) => p.uid === uid);
 
       let isJoinable: boolean;
-      if (gameType === 'sitandgo') {
+      if (gameType === "sitandgo") {
         isJoinable = room.status === RoomStatus.Waiting;
       } else {
-        isJoinable = room.status === RoomStatus.Waiting || room.status === RoomStatus.Playing;
+        isJoinable =
+          room.status === RoomStatus.Waiting ||
+          room.status === RoomStatus.Playing;
       }
 
       return isCorrectType && notPrivate && notFull && userNotIn && isJoinable;
     });
   }
 
-  /** Generate a unique 6-character room ID */
-  generateRoomId(): string {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  // --- ID generation ---
+
+  async generateRoomId(): Promise<string> {
+    const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     let id: string;
     do {
-      id = Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-    } while (this.rooms.has(id));
+      id = Array.from(
+        { length: 6 },
+        () => chars[Math.floor(Math.random() * chars.length)],
+      ).join("");
+    } while ((await this.getRoom(id)) !== undefined);
     return id;
   }
 
-  /** Generate a 4-digit PIN for private rooms */
   generateRoomPin(): string {
-    return Array.from({ length: 4 }, () => Math.floor(Math.random() * 10)).join('');
+    return Array.from({ length: 4 }, () => Math.floor(Math.random() * 10)).join(
+      "",
+    );
   }
 
-  /** Clean up stale/empty rooms, crediting chips for non-bot players */
+  // --- Cleanup ---
+
   private async cleanupStaleRooms(): Promise<void> {
     const now = Date.now();
-    for (const [roomId, room] of this.rooms) {
+    const allRooms = await this.getAllRooms();
+
+    for (const room of allRooms) {
       let shouldDelete = false;
 
       if (room.players.length === 0) {
         shouldDelete = true;
-      } else if (room.status === RoomStatus.Finished && now - room.createdAt > 60_000) {
+      } else if (
+        room.status === RoomStatus.Finished &&
+        now - room.createdAt > 60_000
+      ) {
         shouldDelete = true;
-      } else if (room.status === RoomStatus.Waiting && now - room.createdAt > 300_000) {
+      } else if (
+        room.status === RoomStatus.Waiting &&
+        now - room.createdAt > 300_000
+      ) {
         shouldDelete = true;
-      } else if (room.status === RoomStatus.Playing && now - room.createdAt > 1_800_000) {
+      } else if (
+        room.status === RoomStatus.Playing &&
+        now - room.createdAt > 1_800_000
+      ) {
         shouldDelete = true;
       }
 
       if (shouldDelete) {
-        // Credit remaining chips to non-bot players before deletion
         for (const player of room.players) {
-          if (!player.uid.startsWith('bot_') && player.chips > 0) {
+          if (!player.uid.startsWith("bot_") && player.chips > 0) {
             await creditChips(player.uid, player.chips);
           }
         }
-        this.deleteRoom(roomId);
+        await this.deleteRoom(room.id);
       }
     }
   }
 
-  /** Shutdown cleanup — refund all active rooms first */
   async destroy(): Promise<void> {
     if (this.cleanupInterval) {
       clearInterval(this.cleanupInterval);
     }
-    await refundActiveRooms(this.getAllRooms());
-    this.rooms.clear();
-    this.playerRooms.clear();
+    const allRooms = await this.getAllRooms();
+    await refundActiveRooms(allRooms);
+
+    if (this.redis) {
+      // Clean up all room keys
+      const keys = await this.redis.keys(ROOM_KEY_PREFIX + "*");
+      if (keys.length > 0) {
+        await this.redis.del(...keys);
+      }
+      await this.redis.del(PLAYER_ROOMS_KEY);
+    } else {
+      this.localRooms.clear();
+      this.localPlayerRooms.clear();
+    }
   }
 
-  /** Stats for monitoring */
-  getStats(): { rooms: number; players: number } {
-    return {
-      rooms: this.rooms.size,
-      players: this.playerRooms.size,
-    };
+  async getStats(): Promise<{ rooms: number; players: number }> {
+    if (!this.redis) {
+      return {
+        rooms: this.localRooms.size,
+        players: this.localPlayerRooms.size,
+      };
+    }
+
+    const keys = await this.redis.keys(ROOM_KEY_PREFIX + "*");
+    const playerCount = await this.redis.hlen(PLAYER_ROOMS_KEY);
+    return { rooms: keys.length, players: playerCount };
   }
 }

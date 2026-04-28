@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../services/user_preferences.dart';
 import '../../utils/responsive_utils.dart';
@@ -46,9 +47,9 @@ class AchievementCard extends StatelessWidget {
 
   // Tier definitions with colors matching the image
   static const List<TierInfo> tiers = [
-    TierInfo('Bronze', Color(0xFFCD7F32), [Color(0xFFCD7F32), Color(0xFF8B4513)], Icons.military_tech_rounded, 0),
-    TierInfo('Silver', Color(0xFFC0C0C0), [Color(0xFFC0C0C0), Color(0xFF808080)], Icons.military_tech_rounded, 1),
-    TierInfo('Gold', Color(0xFFFFD700), [Color(0xFFFFD700), Color(0xFFDAA520)], Icons.military_tech_rounded, 2),
+    TierInfo('Bronze', Color(0xFFE8A04E), [Color(0xFFE8A04E), Color(0xFFB06228)], Icons.military_tech_rounded, 0),
+    TierInfo('Silver', Color(0xFFD8D8E8), [Color(0xFFD8D8E8), Color(0xFFA0A0B8)], Icons.military_tech_rounded, 1),
+    TierInfo('Gold', Color(0xFFFFE23D), [Color(0xFFFFE23D), Color(0xFFEEC030)], Icons.military_tech_rounded, 2),
     TierInfo('Platinum', Color(0xFFE5E4E2), [Color(0xFFE5E4E2), Color(0xFFB8B8B8)], Icons.military_tech_rounded, 3),
     TierInfo('Diamond', Color(0xFFB9F2FF), [Color(0xFFB9F2FF), Color(0xFF00CED1)], Icons.diamond_rounded, 4),
     TierInfo('Champion', Color(0xFFFF6B6B), [Color(0xFFFF6B6B), Color(0xFFEE5253)], Icons.emoji_events_rounded, 5),
@@ -271,6 +272,20 @@ class AchievementCard extends StatelessWidget {
     );
     return AchievementCard(data: dataWithProgress);
   }
+
+  /// Count how many achievements have at least bronze tier unlocked.
+  static int get unlockedCount {
+    int count = 0;
+    for (final a in _achievements) {
+      final progress = UserPreferences.getAchievementProgress(a.id);
+      if (a.tierRequirements.isNotEmpty && progress >= a.tierRequirements[0]) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  static int get totalCount => _achievements.length;
 
   void _showAchievementDialog(BuildContext context) {
     showDialog(
@@ -630,6 +645,129 @@ class AchievementCard extends StatelessWidget {
                   ),
                 ],
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// ACHIEVEMENTS DIALOG - listens for stat changes
+// ============================================================================
+
+class AchievementsDialog extends StatefulWidget {
+  const AchievementsDialog({super.key});
+
+  @override
+  State<AchievementsDialog> createState() => _AchievementsDialogState();
+}
+
+class _AchievementsDialogState extends State<AchievementsDialog> {
+  StreamSubscription? _statsSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _statsSub = UserPreferences.statsChanged.listen((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _statsSub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final unlocked = AchievementCard.unlockedCount;
+    final total = AchievementCard.totalCount;
+    final progress = total > 0 ? unlocked / total : 0.0;
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 420, maxHeight: 650),
+        decoration: BoxDecoration(
+          color: const Color(0xFF141414),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        ),
+        child: Column(
+          children: [
+            // Header
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: Colors.white.withValues(alpha: 0.06))),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFB800).withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Center(child: Icon(Icons.emoji_events_rounded, color: Color(0xFFFFB800), size: 22)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Achievements',
+                          style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(2),
+                                child: LinearProgressIndicator(
+                                  value: progress,
+                                  backgroundColor: Colors.white.withValues(alpha: 0.08),
+                                  valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFFFB800)),
+                                  minHeight: 3,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text('$unlocked / $total',
+                                style: TextStyle(color: Colors.white.withValues(alpha: 0.5), fontSize: 11)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: () => Navigator.pop(context),
+                    child: Icon(Icons.close_rounded, color: Colors.white.withValues(alpha: 0.5), size: 24),
+                  ),
+                ],
+              ),
+            ),
+            // Grid
+            Expanded(
+              child: GridView.builder(
+                padding: const EdgeInsets.all(14),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 10,
+                  childAspectRatio: 0.75,
+                ),
+                itemCount: total,
+                itemBuilder: (context, index) => AchievementCard.fromIndex(index),
+              ),
+            ),
           ],
         ),
       ),

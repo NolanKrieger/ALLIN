@@ -65,7 +65,7 @@ class GameActionService {
     return _auth!;
   }
 
-  static bool get _isWindows => defaultTargetPlatform == TargetPlatform.windows;
+  static bool get _isWindows => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
   /// Per-room action lock to prevent concurrent action processing
   final Map<String, Completer<void>> _roomLocks = {};

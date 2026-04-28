@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/friend.dart';
 import '../services/friends_service.dart';
+import '../services/user_preferences.dart';
 
 /// App-level provider that wraps FriendsService streams.
 ///
@@ -42,6 +43,7 @@ class FriendsProvider extends ChangeNotifier {
   void _listenToStreams() {
     _friendsSub = _friendsService.friendsStream.listen((friends) {
       _friends = friends;
+      UserPreferences.updateFriendsCount(friends.length);
       notifyListeners();
     });
 

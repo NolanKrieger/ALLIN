@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../services/user_preferences.dart';
@@ -18,6 +19,21 @@ class StatisticsDialog extends StatefulWidget {
 class StatisticsDialogState extends State<StatisticsDialog> {
   bool _showEloGraph = false;
   String _graphTimeRange = '7D';
+  StreamSubscription? _statsSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _statsSub = UserPreferences.statsChanged.listen((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _statsSub?.cancel();
+    super.dispose();
+  }
 
   String _getTimeRangeLabel() {
     switch (_graphTimeRange) {

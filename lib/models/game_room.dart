@@ -30,6 +30,7 @@ class GameRoom {
   final String? winningHandName; // Description of the winning hand at showdown
   final int? turnStartTime; // Timestamp when current turn started (for turn timer)
   final int turnTimeLimit; // Seconds allowed per turn (default 10)
+  final String? tournamentId; // Set when this room is a table within a tournament
 
   GameRoom({
     required this.id,
@@ -55,6 +56,7 @@ class GameRoom {
     this.winningHandName,
     this.turnStartTime,
     this.turnTimeLimit = 10,
+    this.tournamentId,
   });
 
   Map<String, dynamic> toJson() => {
@@ -114,6 +116,7 @@ class GameRoom {
       winningHandName: json['winningHandName'] as String?,
       turnStartTime: json['turnStartTime'] as int?,
       turnTimeLimit: json['turnTimeLimit'] as int? ?? 10,
+      tournamentId: json['tournamentId'] as String?,
     );
   }
 
@@ -179,6 +182,7 @@ class GameRoom {
   }
 
   bool get isSitAndGo => gameType == 'sitandgo';
+  bool get isElimination => isSitAndGo;
 
   /// Get active players (not folded)
   List<GamePlayer> get activePlayers => players.where((p) => !p.hasFolded).toList();

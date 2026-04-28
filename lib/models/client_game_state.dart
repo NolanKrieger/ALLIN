@@ -90,6 +90,7 @@ class ClientGameState {
   final int turnTimeLimit;
   final bool isAllInRunout;
   final int defaultChips;
+  final String? tournamentId;
 
   ClientGameState({
     required this.id,
@@ -117,6 +118,7 @@ class ClientGameState {
     this.turnTimeLimit = 10,
     this.isAllInRunout = false,
     this.defaultChips = 1000,
+    this.tournamentId,
   });
 
   factory ClientGameState.fromJson(Map<String, dynamic> json) {
@@ -152,6 +154,7 @@ class ClientGameState {
       turnTimeLimit: json['turnTimeLimit'] as int? ?? 10,
       isAllInRunout: json['isAllInRunout'] as bool? ?? false,
       defaultChips: json['defaultChips'] as int? ?? 1000,
+      tournamentId: json['tournamentId'] as String?,
     );
   }
 
@@ -203,6 +206,7 @@ class ClientGameState {
       winningHandName: winningHandName,
       turnStartTime: turnStartTime,
       turnTimeLimit: turnTimeLimit,
+      tournamentId: tournamentId,
     );
   }
 }

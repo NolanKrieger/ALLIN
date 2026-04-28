@@ -16,7 +16,9 @@ import 'multiplayer_room_handler.dart';
 import 'multiplayer_showdown_handler.dart';
 import '../widgets/friends/friends_list_dialog.dart';
 import '../widgets/game/tournament_victory_screen.dart';
+import '../widgets/game/tournament_hud.dart';
 import '../services/socket_service.dart';
+import '../services/tournament_service.dart';
 import '../services/user_preferences.dart';
 
 class MultiplayerGameScreen extends StatefulWidget {
@@ -95,6 +97,11 @@ class _MultiplayerGameScreenState extends State<MultiplayerGameScreen>
   StreamSubscription? _sngResultsSub;
   Map<String, dynamic>? _sngResults;
 
+  // Tournament event subscriptions
+  StreamSubscription? _tournamentMovedSub;
+  StreamSubscription? _tournamentFinishedSub;
+  Map<String, dynamic>? _tournamentResults;
+
   // Per-game stats tracking (tracked directly from room stream)
   int _totalPlayersAtStart = 0;
   int _handsPlayedInGame = 0;
@@ -141,23 +148,74 @@ class _MultiplayerGameScreenState extends State<MultiplayerGameScreen>
       curve: const Interval(0.5, 1.0, curve: Curves.easeOut),
     ));
 
-    // Listen for SNG results (ELO changes)
+    // Listen for SNG/Ranked results (ELO changes + achievement tracking)
     final socketService = SocketService();
     _sngResultsSub = socketService.sngResultsStream.listen((data) {
       if (mounted) {
         setState(() => _sngResults = data);
-        // Cache ELO locally
+        // Cache ELO locally and track achievements
         final currentUid = _gameService.currentUserId;
         if (currentUid != null && data['placements'] != null) {
           final placements = data['placements'] as List<dynamic>;
           for (final p in placements) {
             final placement = p as Map<String, dynamic>;
-            if (placement['uid'] == currentUid && placement['eloDelta'] != null) {
-              final newElo = (placement['newElo'] as num?)?.toInt() ?? 1000;
-              UserPreferences.setEloRating(newElo);
+            if (placement['uid'] == currentUid) {
+              if (placement['eloDelta'] != null) {
+                final newElo = (placement['newElo'] as num?)?.toInt() ?? 1000;
+                UserPreferences.setEloRating(newElo);
+              }
+              // Credit chip bonus locally for UI (server already credited Firestore)
+              final chipBonus = (placement['chipBonus'] as num?)?.toInt() ?? 0;
+              if (chipBonus > 0) {
+                UserPreferences.setChips(UserPreferences.chips + chipBonus);
+              }
+              // Record game and SNG/Ranked win if 1st place
+              final place = (placement['place'] as num?)?.toInt();
+              UserPreferences.recordGamePlayed(won: place == 1);
+              UserPreferences.recordMultiplayerGame();
+              if (place == 1) UserPreferences.recordSitAndGoWin();
               break;
             }
           }
+        }
+      }
+    });
+
+    // Tournament: switch tables when the server rebalances us
+    final tournamentService = TournamentService();
+    _tournamentMovedSub = tournamentService.movedStream.listen((data) {
+      if (!mounted) return;
+      final newRoomId = data['roomId'] as String?;
+      if (newRoomId == null || newRoomId == widget.roomId) return;
+      _hasLeftRoom = true; // suppress leave-on-dispose for the old table
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => MultiplayerGameScreen(roomId: newRoomId),
+        ),
+      );
+    });
+
+    // Tournament: store final results for the post-game screen
+    _tournamentFinishedSub = tournamentService.finishedStream.listen((data) {
+      if (!mounted) return;
+      setState(() => _tournamentResults = data);
+      final currentUid = _gameService.currentUserId;
+      if (currentUid == null) return;
+      final placements = data['placements'] as List<dynamic>? ?? [];
+      for (final raw in placements) {
+        final p = Map<String, dynamic>.from(raw as Map);
+        if (p['uid'] == currentUid) {
+          final newElo = (p['newElo'] as num?)?.toInt();
+          if (newElo != null) UserPreferences.setEloRating(newElo);
+          final prize = (p['prizeAwarded'] as num?)?.toInt() ?? 0;
+          if (prize > 0) {
+            UserPreferences.setChips(UserPreferences.chips + prize);
+          }
+          final place = (p['place'] as num?)?.toInt();
+          UserPreferences.recordGamePlayed(won: place == 1);
+          UserPreferences.recordMultiplayerGame();
+          if (place == 1) UserPreferences.recordSitAndGoWin();
+          break;
         }
       }
     });
@@ -170,11 +228,18 @@ class _MultiplayerGameScreenState extends State<MultiplayerGameScreen>
 
   @override
   void dispose() {
+    // Record play time for this multiplayer session
+    if (_gameStartTime != null) {
+      final minutes = DateTime.now().difference(_gameStartTime!).inMinutes;
+      if (minutes > 0) UserPreferences.addPlayTimeMinutes(minutes);
+    }
     // Stop observing app lifecycle
     WidgetsBinding.instance.removeObserver(this);
     _heartbeatTimer?.cancel();
     _turnTimer?.cancel();
     _sngResultsSub?.cancel();
+    _tournamentMovedSub?.cancel();
+    _tournamentFinishedSub?.cancel();
     _foldAnimationController.dispose();
     _chatController.dispose();
     // Leave room when disposed — server credits chips on room:leave
@@ -341,6 +406,7 @@ class _MultiplayerGameScreenState extends State<MultiplayerGameScreen>
     if (!mounted) return;
 
     await _gameService.playerAction(widget.roomId, 'fold');
+    UserPreferences.recordFold();
 
     // Reset animation for next hand (guard against disposal during network call)
     if (!mounted) return;
@@ -392,6 +458,20 @@ class _MultiplayerGameScreenState extends State<MultiplayerGameScreen>
       });
 
       if (update.enteredShowdown) {
+        // Track hand win if current player won at showdown
+        final currentUid = _gameService.currentUserId;
+        if (currentUid != null && room.winnerId == currentUid) {
+          UserPreferences.recordHandWon(room.winningHandName ?? '', room.pot);
+          // Check if player was all-in
+          final me = room.players.cast<GamePlayer?>().firstWhere(
+            (p) => p?.uid == currentUid,
+            orElse: () => null,
+          );
+          if (me != null && me.chips == 0 && me.totalContributed > 0) {
+            UserPreferences.recordAllInWon();
+          }
+        }
+
         // Start the animation delay
         Future.delayed(const Duration(seconds: 1), () {
           if (mounted) {
@@ -468,6 +548,23 @@ class _MultiplayerGameScreenState extends State<MultiplayerGameScreen>
     }
     return null;
   }
+
+  /// Extract chip bonus from SNG/Ranked results for a given player
+  int? _extractChipBonus(String? uid) {
+    if (_sngResults == null || uid == null) return null;
+    final placements = _sngResults!['placements'] as List<dynamic>?;
+    if (placements == null) return null;
+    for (final p in placements) {
+      final placement = p as Map<String, dynamic>;
+      if (placement['uid'] == uid && placement['chipBonus'] != null) {
+        return (placement['chipBonus'] as num).toInt();
+      }
+    }
+    return null;
+  }
+
+  // Ranked mode removed — SNG now handles bracket bonuses directly
+  bool get _isRankedGame => false;
 
   /// Extract placement number from SNG results for a given player
   int? _extractPlacement(String? uid) {
@@ -653,8 +750,10 @@ class _MultiplayerGameScreenState extends State<MultiplayerGameScreen>
             });
           }
 
-          // Tournament over: sit-and-go finished with 0-1 players having chips
-          if (!widget.allowRebuy && room.status == 'finished' && playersWithChips.length <= 1) {
+          // Tournament over: elimination game finished with 0-1 players having chips
+          // (Skipped for MTT tables — TournamentService manages end-of-tournament state)
+          if (room.tournamentId == null &&
+              !widget.allowRebuy && room.status == 'finished' && playersWithChips.length <= 1) {
             if (!_tournamentVictoryTriggered) {
               _tournamentVictoryTriggered = true;
               // Delay so players can see the final showdown hand
@@ -691,6 +790,8 @@ class _MultiplayerGameScreenState extends State<MultiplayerGameScreen>
                   peakChips: _peakChips,
                   duration: gameDuration,
                   buyIn: room.bigBlind,
+                  chipBonus: _extractChipBonus(currentPlayerId),
+                  isRanked: _isRankedGame,
                 );
               }
               // Else: fall through to _buildGameTable which handles eliminated players
@@ -736,7 +837,44 @@ class _MultiplayerGameScreenState extends State<MultiplayerGameScreen>
   // GAME TABLE
   // ============================================================================
 
+  Widget _buildTournamentResults(GameRoom room) {
+    final placements = (_tournamentResults!['placements'] as List<dynamic>? ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    final currentUid = _gameService.currentUserId;
+    final mine = placements.cast<Map<String, dynamic>?>().firstWhere(
+          (p) => p?['uid'] == currentUid,
+          orElse: () => null,
+        );
+    final place = (mine?['place'] as num?)?.toInt() ?? placements.length;
+    final isWinner = place == 1;
+    final eloDelta = (mine?['eloDelta'] as num?)?.toInt();
+    final newElo = (mine?['newElo'] as num?)?.toInt();
+    final prize = (mine?['prizeAwarded'] as num?)?.toInt() ?? 0;
+    final duration = _gameStartTime != null
+        ? DateTime.now().difference(_gameStartTime!)
+        : Duration.zero;
+    return SngResultsScreen(
+      isWinner: isWinner,
+      placement: place,
+      playerCount: placements.length,
+      eloDelta: eloDelta,
+      newElo: newElo,
+      handsPlayed: _handsPlayedInGame,
+      peakChips: _peakChips,
+      duration: duration,
+      buyIn: room.bigBlind,
+      chipBonus: prize > 0 ? prize : null,
+      isRanked: false,
+    );
+  }
+
   Widget _buildGameTable(GameRoom room) {
+    // Tournament finished — render results once we have placements
+    if (_tournamentResults != null && room.tournamentId != null) {
+      return _buildTournamentResults(room);
+    }
+
     final currentPlayerOrNull = room.players.cast<GamePlayer?>().firstWhere(
       (p) => p?.uid == _gameService.currentUserId,
       orElse: () => null,
@@ -744,8 +882,8 @@ class _MultiplayerGameScreenState extends State<MultiplayerGameScreen>
 
     // If current user is not in the room, show spectator/removed state
     if (currentPlayerOrNull == null) {
-      // SNG elimination: show results screen instead of generic message
-      if (room.isSitAndGo && !widget.allowRebuy) {
+      // Elimination (SNG/Ranked): show results screen instead of generic message
+      if (room.isElimination && !widget.allowRebuy) {
         // Lock placement on first elimination so it doesn't shift as more players leave
         _cachedElimPlacement ??= _extractPlacement(_gameService.currentUserId)
             ?? (room.players.length + 1);
@@ -777,6 +915,8 @@ class _MultiplayerGameScreenState extends State<MultiplayerGameScreen>
           peakChips: _peakChips,
           duration: gameDuration,
           buyIn: room.bigBlind,
+          chipBonus: _extractChipBonus(_gameService.currentUserId),
+          isRanked: _isRankedGame,
         );
       }
 
@@ -845,6 +985,13 @@ class _MultiplayerGameScreenState extends State<MultiplayerGameScreen>
                 ],
               ),
             ),
+
+            // Tournament HUD (only for tournament tables)
+            if (room.tournamentId != null)
+              TournamentHud(
+                tournamentId: room.tournamentId!,
+                myUid: _gameService.currentUserId,
+              ),
 
             // Players Row
             MultiplayerPlayersRow(

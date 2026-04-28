@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import '../config/socket_config.dart';
+import '../models/ranked_bracket.dart';
 import '../services/auth_service.dart';
 import '../services/game_service.dart';
+import '../services/user_preferences.dart';
 import '../utils/helpers.dart';
 import '../widgets/common/mobile_wrapper.dart';
 import 'sit_and_go_waiting_screen.dart';
@@ -19,8 +21,9 @@ class _SitAndGoScreenState extends State<SitAndGoScreen> {
   final GameService _gameService = GameService();
 
   bool _isLoading = false;
+  bool _fillWithBots = false;
   int _selectedBuyInIndex = 1; // Default to medium buy-in
-  static const int _tableSize = 3; // Temporarily reduced for testing
+  static const int _tableSize = 6;
 
   // Buy-in levels for Sit & Go (entry fee + prize pool contribution)
   static const List<Map<String, dynamic>> _buyInLevels = [
@@ -40,7 +43,7 @@ class _SitAndGoScreenState extends State<SitAndGoScreen> {
 
   Future<void> _ensureAuthenticated() async {
     // On Windows, Firebase is disabled - skip auth
-    if (defaultTargetPlatform == TargetPlatform.windows) return;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) return;
     if (!_authService.isLoggedIn) {
       await _authService.signInAnonymously();
     }
@@ -70,6 +73,7 @@ class _SitAndGoScreenState extends State<SitAndGoScreen> {
           buyIn: entry,
           startingChips: startingChips,
           maxPlayers: _tableSize,
+          fillBots: _fillWithBots,
         );
       } else {
         // Legacy Firebase mode: client-side matchmaking
@@ -153,6 +157,34 @@ class _SitAndGoScreenState extends State<SitAndGoScreen> {
     }
   }
 
+  Widget _buildEloIndicator() {
+    final elo = UserPreferences.eloRating;
+    final bracket = getBracketForElo(elo);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: bracket.color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: bracket.color.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(bracket.icon, color: bracket.color, size: 16),
+          const SizedBox(width: 8),
+          Text(
+            '${bracket.name}  •  $elo ELO',
+            style: TextStyle(
+              color: bracket.color,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final buyInLevel = _buyInLevels[_selectedBuyInIndex];
@@ -197,12 +229,15 @@ class _SitAndGoScreenState extends State<SitAndGoScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '3-Player Tables',
+                  '6-Player Tables',
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.5),
                     fontSize: 14,
                   ),
                 ),
+
+                const SizedBox(height: 12),
+                _buildEloIndicator(),
 
                 const Spacer(),
 
@@ -287,6 +322,67 @@ class _SitAndGoScreenState extends State<SitAndGoScreen> {
                 ),
 
                 const Spacer(),
+
+                // Dev: fill with bots toggle
+                GestureDetector(
+                  onTap: () => setState(() => _fillWithBots = !_fillWithBots),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    margin: const EdgeInsets.only(bottom: 16),
+                    decoration: BoxDecoration(
+                      color: _fillWithBots
+                          ? const Color(0xFFEF4444).withValues(alpha: 0.12)
+                          : Colors.white.withValues(alpha: 0.04),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: _fillWithBots
+                            ? const Color(0xFFEF4444).withValues(alpha: 0.3)
+                            : Colors.white.withValues(alpha: 0.08),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.smart_toy_outlined,
+                          color: _fillWithBots ? const Color(0xFFEF4444) : Colors.white.withValues(alpha: 0.4),
+                          size: 20,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Fill with bots',
+                            style: TextStyle(
+                              color: _fillWithBots ? Colors.white : Colors.white.withValues(alpha: 0.5),
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          width: 40,
+                          height: 22,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(11),
+                            color: _fillWithBots ? const Color(0xFFEF4444) : Colors.white.withValues(alpha: 0.15),
+                          ),
+                          child: AnimatedAlign(
+                            duration: const Duration(milliseconds: 150),
+                            alignment: _fillWithBots ? Alignment.centerRight : Alignment.centerLeft,
+                            child: Container(
+                              width: 18,
+                              height: 18,
+                              margin: const EdgeInsets.symmetric(horizontal: 2),
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
 
                 // Register button
                 GestureDetector(
